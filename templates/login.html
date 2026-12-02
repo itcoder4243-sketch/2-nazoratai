@@ -5,7 +5,7 @@
 {% block body %}
 <div class="center card login">
 <div class="lhead"><span class="lic" aria-hidden="true">✓</span>
-<div><h2>{{ title }}</h2><div class="mut">{{ minutes }} daqiqa · {{ q_count }} ta savol</div></div></div>
+<div><h2>{{ title }}</h2>{% if minutes %}<div class="mut">{{ minutes }} daqiqa · {{ q_count }} ta savol</div>{% endif %}</div></div>
 <form method="post" action="/login">
 <label for="lg">Login</label><input id="lg" name="login" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus placeholder="familiya.ism">
 <label for="pw">Parol</label>

@@ -48,6 +48,12 @@ COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "0") == "1"
 # server (Railway) UTC da ishlaydi: sahifa, Excel va jadvalda O'zbekiston vaqti (yozgi vaqt yo'q, +5)
 TZ = timezone(timedelta(hours=float(os.environ.get("APP_TZ_OFFSET", "5"))))
 BACKUP_DIR = Path(DB_PATH).parent / "backups"
+# Bitta saytda bir nechta ustoz: har biriga alohida baza fayli (asosiy + t_<nom>.db). O'quvchi, savol,
+# sozlama va natijalar shu faylda; kirishda login/parol qaysi bazada to'g'ri kelsa, foydalanuvchi o'sha bazada ishlaydi.
+TENANTS = {"": DB_PATH}
+for _f in sorted(Path(DB_PATH).parent.glob("t_*.db")):
+    if re.fullmatch(r"t_[a-z0-9]{2,30}\.db", _f.name):
+        TENANTS[_f.stem[2:]] = str(_f)
 BACKUP_KEEP = 14  # kunlik zaxiralardan nechtasi saqlanadi
 Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
 
@@ -194,8 +200,13 @@ KIND_LABELS = {"tab_hidden": "Boshqa oyna/ilovaga o'tdi", "window_blur": "Oynada
                "drop": "Matn sudrab tashlandi", "contextmenu": "Kontekst menyu", **FLAG_KINDS}
 
 
-def connect():
-    conn = sqlite3.connect(DB_PATH, timeout=15, isolation_level=None, check_same_thread=False)
+class TConn(sqlite3.Connection):
+    tenant = ""  # qaysi ustoz bazasi (TENANTS kaliti)
+
+
+def connect(tenant=""):
+    conn = sqlite3.connect(TENANTS[tenant], timeout=15, isolation_level=None, check_same_thread=False, factory=TConn)
+    conn.tenant = tenant
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA synchronous=NORMAL")  # WAL bilan xavfsiz; har yozuvda diskni kutmaydi (HDD da juda muhim)
     conn.execute("PRAGMA foreign_keys=ON")
@@ -206,22 +217,46 @@ def connect():
     return conn
 
 
-_pool = queue.LifoQueue()
+_pools = {t: queue.LifoQueue() for t in TENANTS}
+
+
+def tenant_of(request):
+    t = request.cookies.get("db", "")
+    return t if t in TENANTS else ""
 
 
 def checkpointer():
     """Fon oqimi: har 2 soniyada PASSIVE checkpoint. Yozuvchilarni bloklamaydi, so`rovlar diskni kutmaydi."""
-    conn = sqlite3.connect(DB_PATH, timeout=15, isolation_level=None, check_same_thread=False)
+    conns = [sqlite3.connect(p, timeout=15, isolation_level=None, check_same_thread=False) for p in TENANTS.values()]
     while True:
         time.sleep(2)
-        try:
-            conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
-        except sqlite3.Error:
-            pass
+        for conn in conns:
+            try:
+                conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+            except sqlite3.Error:
+                pass
 
 
 def init_db():
-    conn = connect()
+    for t in TENANTS:
+        migrate(t)
+    threading.Thread(target=checkpointer, daemon=True).start()
+    threading.Thread(target=backup_loop, daemon=True).start()
+
+
+def add_tenant(key, teacher_login, teacher_pw, teacher_name="Ustoz"):
+    """Yangi ustoz uchun alohida baza (t_<key>.db). Boshqa worker'lar uni qayta ishga tushganda ko'radi."""
+    assert re.fullmatch(r"[a-z0-9]{2,30}", key) and key not in TENANTS
+    TENANTS[key] = str(Path(DB_PATH).parent / f"t_{key}.db")
+    _pools[key] = queue.LifoQueue()
+    migrate(key)
+    conn = connect(key)
+    add_user(conn, "teacher", teacher_name, teacher_login, teacher_pw, keep_plain=False)
+    conn.close()
+
+
+def migrate(tenant=""):
+    conn = connect(tenant)
     conn.execute("PRAGMA journal_mode=WAL")  # bir marta: bazaga yoziladi va saqlanib qoladi
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     conn.executescript(SCHEMA)
@@ -268,7 +303,7 @@ def init_db():
             pass
     for k, v in DEFAULTS.items():
         conn.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
-    if not conn.execute("SELECT 1 FROM users WHERE role='teacher'").fetchone():
+    if not tenant and not conn.execute("SELECT 1 FROM users WHERE role='teacher'").fetchone():
         pw = os.environ.get("TEACHER_PASSWORD") or secrets.token_urlsafe(8)
         add_user(conn, "teacher", "Ustoz", "ustoz", pw, keep_plain=False)
         if not os.environ.get("TEACHER_PASSWORD"):
@@ -278,8 +313,6 @@ def init_db():
         conn.execute("UPDATE users SET pw_plain=? WHERE id=?", (seal_pw(r["pw_plain"]), r["id"]))
     conn.execute("ANALYZE")
     conn.close()
-    threading.Thread(target=checkpointer, daemon=True).start()
-    threading.Thread(target=backup_loop, daemon=True).start()
 
 
 PBKDF2_ITERS = 10_000  # 100k bu kompyuterda ~200 ms/kirish edi: 200 kishi bir vaqtda kirsa 20+ soniya kutadi
@@ -353,35 +386,47 @@ def add_user(conn, role, name, login, pw, keep_plain=True):
     )
 
 
-def get_db():
-    # ulanishlar qayta ishlatiladi (har so`rovda yangi ulanish + PRAGMA ochilmaydi)
+def pooled(tenant):
     try:
-        conn = _pool.get_nowait()
+        return _pools[tenant].get_nowait()
     except queue.Empty:
-        conn = connect()
+        return connect(tenant)
+
+
+def unpool(conn):
+    try:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        if _pools[conn.tenant].qsize() < 64:
+            _pools[conn.tenant].put(conn)
+        else:
+            conn.close()
+    except sqlite3.Error:
+        conn.close()
+
+
+def get_db(request: Request):
+    # ulanishlar qayta ishlatiladi (har so`rovda yangi ulanish + PRAGMA ochilmaydi); baza = foydalanuvchining ustozi
+    conn = pooled(tenant_of(request))
     try:
         yield conn
     finally:
-        try:
-            if conn.in_transaction:
-                conn.execute("ROLLBACK")
-            if _pool.qsize() < 64:
-                _pool.put(conn)
-            else:
-                conn.close()
-        except sqlite3.Error:
-            conn.close()
+        unpool(conn)
 
 
-_settings = {"t": 0.0, "v": {}}
+_settings = {}
+
+
+def drop_settings(conn):
+    _settings.pop(conn.tenant, None)
 
 
 def _all_settings(conn):
     # sozlamalar har so`rovda 5-10 marta o`qiladi: xotirada 2 soniya saqlanadi (har worker o`zida), o`zgartirilganda darhol yangilanadi
-    if time.time() - _settings["t"] > 2:
-        _settings["v"] = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")}
-        _settings["t"] = time.time()
-    return _settings["v"]
+    c = _settings.get(conn.tenant)
+    if not c or time.time() - c["t"] > 2:
+        c = _settings[conn.tenant] = {"t": time.time(), "v": {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")}}
+    return c["v"]
 
 
 def setting(conn, key):
@@ -394,6 +439,9 @@ def setting_s(conn, key, default=""):
 
 
 def login_page(request, conn, error=None):
+    if len(TENANTS) > 1:
+        return render(request, "login.html", error=error, title="Nazorat ishi", minutes=None, q_count=None,
+                      penalty=setting(conn, "penalty_points"), max_strikes=setting(conn, "max_strikes"))
     return render(request, "login.html", error=error, title=setting_s(conn, "exam_title", "Nazorat ishi"),
                   minutes=setting(conn, "duration_min"), q_count=setting(conn, "q_count"),
                   penalty=setting(conn, "penalty_points"), max_strikes=setting(conn, "max_strikes"))
@@ -435,25 +483,19 @@ import starlette
 _NEW_TR = tuple(int(x) for x in starlette.__version__.split(".")[:2]) >= (0, 29)
 
 
-def nav_todo():
-    try:
-        conn = _pool.get_nowait()
-    except queue.Empty:
-        conn = connect()
+def nav_todo(tenant=""):
+    conn = pooled(tenant)
     try:
         return conn.execute("SELECT COUNT(*) FROM attempts WHERE graded=0 AND rejected=0 AND "
                             "(submitted_at IS NOT NULL OR deadline < ?)", (int(time.time()),)).fetchone()[0]
     finally:
-        if _pool.qsize() < 64:
-            _pool.put(conn)
-        else:
-            conn.close()
+        unpool(conn)
 
 
 def render(request, name, **ctx):
     u = ctx.get("user")
     if u is not None and u["role"] == "teacher" and "nav_todo" not in ctx:
-        ctx["nav_todo"] = nav_todo()
+        ctx["nav_todo"] = nav_todo(tenant_of(request))
     # Starlette >=0.29: (request, name, ctx); eski versiya (Windows 8.1 uchun): (name, ctx+request)
     if _NEW_TR:
         return templates.TemplateResponse(request, name, ctx)
@@ -600,22 +642,49 @@ def login(request: Request, login: str = Form(...), password: str = Form(...), c
     ip = client_ip(request)
     now = time.time()
     key = login.strip().lower()[:80]
-    if login_blocked(conn, ip, key):
-        return login_page(request, conn, "Juda ko'p urinish. 5 daqiqadan keyin qayta urining.")
-    u = conn.execute("SELECT * FROM users WHERE login=?", (key,)).fetchone()
-    ok = secrets.compare_digest(u["pw_hash"], hash_pw(password, u["salt"])) if u else \
-        (hash_pw(password, DUMMY_SALT) and False)  # login yo'q bo'lsa ham xesh: javob vaqti bir xil
-    if not ok:
-        login_failed(conn, ip, key)
-        return login_page(request, conn, "Login yoki parol noto'g'ri")
+    main = pooled("") if conn.tenant else conn  # urinishlar cheklovi asosiy bazada (barcha ustozlar uchun bitta)
+    try:
+        if login_blocked(main, ip, key):
+            return login_page(request, main, "Juda ko'p urinish. 5 daqiqadan keyin qayta urining.")
+        u, tconn, tried = None, None, False
+        for t in TENANTS:
+            c = main if t == "" else pooled(t)
+            r = c.execute("SELECT * FROM users WHERE login=?", (key,)).fetchone()
+            if r:
+                tried = True
+                if secrets.compare_digest(r["pw_hash"], hash_pw(password, r["salt"])):
+                    u, tconn = r, c
+                    break
+            if c is not main:
+                unpool(c)
+        if not tried:
+            hash_pw(password, DUMMY_SALT)  # login yo'q bo'lsa ham xesh: javob vaqti bir xil
+        if not u:
+            login_failed(main, ip, key)
+            return login_page(request, main, "Login yoki parol noto'g'ri")
+        main.execute("DELETE FROM login_fails WHERE k=?", (f"{ip}|{key}",))
+        try:
+            return start_session(tconn, u, now)
+        finally:
+            if tconn is not main:
+                unpool(tconn)
+    finally:
+        if main is not conn:
+            unpool(main)
+
+
+def start_session(conn, u, now):
     tok = secrets.token_urlsafe(32)
     conn.execute("BEGIN")
     conn.execute("DELETE FROM sessions WHERE user_id=? OR created<?", (u["id"], int(now) - SESSION_TTL))  # bitta qurilma
     conn.execute("INSERT INTO sessions(token,user_id,created) VALUES(?,?,?)", (tok, u["id"], int(now)))
-    conn.execute("DELETE FROM login_fails WHERE k=?", (f"{ip}|{key}",))
     conn.execute("COMMIT")
     r = RedirectResponse("/t" if u["role"] == "teacher" else "/s", status_code=303)  # "/" orqali ortiqcha aylanmasiz
     r.set_cookie("sid", tok, httponly=True, samesite="lax", max_age=60 * 60 * 12, secure=COOKIE_SECURE)
+    if conn.tenant:
+        r.set_cookie("db", conn.tenant, httponly=True, samesite="lax", max_age=60 * 60 * 12, secure=COOKIE_SECURE)
+    else:
+        r.delete_cookie("db")
     return r
 
 
@@ -632,6 +701,7 @@ def logout(request: Request, conn=Depends(get_db)):
         conn.execute("DELETE FROM sessions WHERE token=?", (tok,))
     r = RedirectResponse("/", status_code=303)
     r.delete_cookie("sid")
+    r.delete_cookie("db")
     return r
 
 
@@ -948,7 +1018,7 @@ def recent_events(conn, limit=12):
 @app.get("/t/settings")
 def teacher_settings_page(request: Request, u=Depends(require("teacher")), conn=Depends(get_db)):
     cfg = load_cfg(conn)
-    return render(request, "t_settings.html", user=u, cfg=cfg, win=exam_window(conn), backups=list_backups(),
+    return render(request, "t_settings.html", user=u, cfg=cfg, win=exam_window(conn), backups=list_backups(conn.tenant),
                   now_dtl=fmt_ts(time.time(), "%Y-%m-%dT%H:%M"),
                   writing_n=conn.execute("SELECT COUNT(*) c FROM attempts WHERE submitted_at IS NULL AND deadline>?",
                                          (int(time.time()),)).fetchone()["c"])
@@ -963,7 +1033,7 @@ def teacher_settings(u=Depends(require("teacher")), conn=Depends(get_db),
     for k, v in dict(duration_min=max(1, duration_min), q_count=max(1, q_count), max_per_q=max(1, max_per_q),
                      penalty_points=penalty_points, max_strikes=max(1, max_strikes)).items():
         conn.execute("UPDATE settings SET value=? WHERE key=?", (str(max(0, v)), k))
-    _settings["t"] = 0
+    drop_settings(conn)
     return back("/t/settings", "Sozlamalar saqlandi")
 
 
@@ -1381,7 +1451,7 @@ def teacher_stop(request: Request, u=Depends(require("teacher")), conn=Depends(g
     except Exception:
         conn.execute("ROLLBACK")
         raise
-    _settings["t"] = 0
+    drop_settings(conn)
     to = urlparse(request.headers.get("referer") or "").path
     return back(to if to.startswith("/t") else "/t",
                 f"Imtihon to'xtatildi. {n} ta yozilayotgan ish qabul qilinmadi" if n else
@@ -1391,7 +1461,7 @@ def teacher_stop(request: Request, u=Depends(require("teacher")), conn=Depends(g
 @app.post("/t/resume")
 def teacher_resume(request: Request, u=Depends(require("teacher")), conn=Depends(get_db)):
     conn.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('stopped_at','0')")
-    _settings["t"] = 0
+    drop_settings(conn)
     to = urlparse(request.headers.get("referer") or "").path
     return back(to if to.startswith("/t") else "/t", "Imtihon qayta ochildi: kirmagan talabalar boshlay oladi")
 
@@ -1446,7 +1516,7 @@ def teacher_export(u=Depends(require("teacher")), conn=Depends(get_db)):
 @app.post("/t/publish")
 def teacher_publish(request: Request, u=Depends(require("teacher")), conn=Depends(get_db), on: int = Form(...)):
     conn.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('results_published',?)", ("1" if on else "0",))
-    _settings["t"] = 0
+    drop_settings(conn)
     to = urlparse(request.headers.get("referer") or "").path  # tugma bosilgan sahifaga qaytadi
     return back(to if to.startswith("/t") else "/t",
                 "Natijalar e'lon qilindi: o'quvchilar ball va izohlarni ko'radi" if on else "Natijalar o'quvchilardan yashirildi")
@@ -1468,7 +1538,7 @@ def teacher_window(u=Depends(require("teacher")), conn=Depends(get_db),
     if c:  # yozayotganlarning vaqti ham yopilish vaqtidan oshmaydi
         cut = conn.execute("UPDATE attempts SET deadline=? WHERE submitted_at IS NULL AND deadline>?", (c, c)).rowcount
     conn.execute("COMMIT")
-    _settings["t"] = 0
+    drop_settings(conn)
     if clear:
         return back("/t/settings#window", "Vaqt cheklovi olib tashlandi: imtihon doim ochiq")
     msg = "Imtihon vaqti saqlandi" + (f": {fmt_ts(o, '%d.%m %H:%M')} da ochiladi" if o else "") + \
@@ -1498,13 +1568,18 @@ def teacher_password(request: Request, u=Depends(require("teacher")), conn=Depen
 _BK_NAME = re.compile(r"^nazorat_(kunlik|qolda)_[0-9_-]+\.db$")
 
 
-def make_backup(kind="qolda"):
+def backup_dir(tenant=""):
+    return BACKUP_DIR / tenant if tenant else BACKUP_DIR
+
+
+def make_backup(kind="qolda", tenant=""):
     """SQLite backup API: ishlayotgan bazaning izchil nusxasi (yozuvchilarni to'xtatmaydi)."""
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    bdir = backup_dir(tenant)
+    bdir.mkdir(parents=True, exist_ok=True)
     stamp = fmt_ts(time.time(), "%Y-%m-%d" if kind == "kunlik" else "%Y-%m-%d_%H-%M-%S")
-    dst = BACKUP_DIR / f"nazorat_{kind}_{stamp}.db"
+    dst = bdir / f"nazorat_{kind}_{stamp}.db"
     tmp = dst.with_suffix(".tmp")
-    src = sqlite3.connect(DB_PATH, timeout=30)
+    src = sqlite3.connect(TENANTS[tenant], timeout=30)
     out = sqlite3.connect(str(tmp))
     try:
         src.backup(out)
@@ -1514,15 +1589,16 @@ def make_backup(kind="qolda"):
         src.close()
     os.replace(tmp, dst)
     for k, keep in (("kunlik", BACKUP_KEEP), ("qolda", 10)):
-        for old in sorted(BACKUP_DIR.glob(f"nazorat_{k}_*.db"))[:-keep]:
+        for old in sorted(bdir.glob(f"nazorat_{k}_*.db"))[:-keep]:
             old.unlink(missing_ok=True)
     return dst.name
 
 
-def list_backups():
-    if not BACKUP_DIR.is_dir():
+def list_backups(tenant=""):
+    bdir = backup_dir(tenant)
+    if not bdir.is_dir():
         return []
-    files = [f for f in BACKUP_DIR.iterdir() if _BK_NAME.match(f.name)]
+    files = [f for f in bdir.iterdir() if _BK_NAME.match(f.name)]
     return [{"name": f.name, "kb": max(1, f.stat().st_size // 1024), "ts": int(f.stat().st_mtime),
              "kind": "Kunlik" if "_kunlik_" in f.name else "Qo'lda"}
             for f in sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)]
@@ -1537,27 +1613,29 @@ def backup_loop():
     time.sleep(20)
     while True:
         try:
-            if not (BACKUP_DIR / f"nazorat_kunlik_{fmt_ts(time.time(), '%Y-%m-%d')}.db").exists():
-                BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-                with open(BACKUP_DIR / ".lock", "w") as lock:
-                    if fcntl:
-                        fcntl.flock(lock, fcntl.LOCK_EX)
-                    if not (BACKUP_DIR / f"nazorat_kunlik_{fmt_ts(time.time(), '%Y-%m-%d')}.db").exists():
-                        print("[nazorat] kunlik zaxira:", make_backup("kunlik"), flush=True)
+            for t in TENANTS:
+                today = backup_dir(t) / f"nazorat_kunlik_{fmt_ts(time.time(), '%Y-%m-%d')}.db"
+                if not today.exists():
+                    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+                    with open(BACKUP_DIR / ".lock", "w") as lock:
+                        if fcntl:
+                            fcntl.flock(lock, fcntl.LOCK_EX)
+                        if not today.exists():
+                            print("[nazorat] kunlik zaxira:", t or "asosiy", make_backup("kunlik", t), flush=True)
         except Exception as e:  # zaxira xatosi ilovani to'xtatmasin
             print("[nazorat] zaxira xatosi:", e, flush=True)
         time.sleep(600)
 
 
 @app.post("/t/backup")
-def teacher_backup(u=Depends(require("teacher"))):
-    name = make_backup("qolda")
+def teacher_backup(request: Request, u=Depends(require("teacher"))):
+    name = make_backup("qolda", tenant_of(request))
     return back("/t/settings#backup", f"Zaxira olindi: {name}")
 
 
 @app.get("/t/backup/{name}")
-def teacher_backup_file(name: str, u=Depends(require("teacher"))):
-    f = BACKUP_DIR / name
+def teacher_backup_file(name: str, request: Request, u=Depends(require("teacher"))):
+    f = backup_dir(tenant_of(request)) / name
     if not _BK_NAME.match(name) or not f.is_file():
         return back("/t/settings#backup", "Zaxira fayli topilmadi")
     return FileResponse(f, media_type="application/octet-stream", filename=name)
