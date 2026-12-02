@@ -249,6 +249,8 @@ def init_db():
                 "ALTER TABLE violations ADD COLUMN info TEXT",
                 "CREATE UNIQUE INDEX IF NOT EXISTS ux_viol_cid ON violations(attempt_id, cid) WHERE cid IS NOT NULL",
                 "ALTER TABLE attempts ADD COLUMN last_seen INTEGER",
+                # mavzular: har talabaga har mavzudan bittadan savol (mavzusiz bazada eski tartib)
+                "ALTER TABLE questions ADD COLUMN topic TEXT",
                 "CREATE TABLE IF NOT EXISTS snaps(attempt_id INTEGER NOT NULL, ts INTEGER NOT NULL, chars INTEGER NOT NULL)",
                 "CREATE INDEX IF NOT EXISTS ix_snaps ON snaps(attempt_id, ts)",
                 # indekslar: har saqlash/panel so`rovi butun jadvalni ko`rib chiqmasligi uchun
@@ -509,8 +511,40 @@ def gen_pw(name):
     return f"{first or 'talaba'}{secrets.randbelow(900) + 100}"
 
 
-def pick_questions(conn, n, avoid=(), hard=()):
-    """Eng kam ishlatilgan savollardan n ta: avval `avoid` va `hard` dan tashqari, yetmasa `avoid` dan ham."""
+TOPIC_RE = re.compile(r"^\s*(\d+)\s*-\s*mavzu\s*[.:]", re.I)
+
+
+def topics_of(conn):
+    """Bazadagi mavzular tartib bilan ("1-mavzu. ...", "2-mavzu. ..."); mavzu yo'q bo'lsa bo'sh."""
+    ts = [r["topic"] for r in conn.execute("SELECT DISTINCT topic FROM questions WHERE topic IS NOT NULL AND topic<>''")]
+    return sorted(ts, key=lambda t: (int(TOPIC_RE.match(t).group(1)) if TOPIC_RE.match(t) else 999, t))
+
+
+def pick_questions(conn, n, avoid=(), hard=(), topic=None):
+    """Eng kam ishlatilgan savollardan n ta: avval `avoid` va `hard` dan tashqari, yetmasa `avoid` dan ham.
+    Mavzular bo'lsa: har mavzudan bittadan, avval `hard` da hali yo'q mavzulardan (savol tartibi = mavzu tartibi)."""
+    ts = [topic] if topic else topics_of(conn)
+    if ts:
+        have = set(hard)
+        got = {r["topic"] for r in conn.execute(
+            f"SELECT topic FROM questions WHERE id IN ({','.join('?' * len(have))})", tuple(have))} if have else set()
+        order = [t for t in ts if t not in got] + [t for t in ts if t in got]
+        out = []
+        while len(out) < n and order:
+            for t in order:
+                if len(out) >= n:
+                    break
+                for excl in (set(avoid) | have | set(out), have | set(out)):
+                    cond = f" AND id NOT IN ({','.join('?' * len(excl))})" if excl else ""
+                    r = conn.execute(f"SELECT id FROM questions WHERE topic=?{cond} ORDER BY used ASC, RANDOM() LIMIT 1",
+                                     (t, *excl)).fetchone()
+                    if r:
+                        out.append(r["id"]); break
+                else:
+                    order = [x for x in order if x != t]
+            if topic:
+                break
+        return out
     out = []
     for excl in (set(avoid) | set(hard), set(hard)):
         if len(out) >= n:
@@ -946,16 +980,20 @@ def teacher_questions(request: Request, u=Depends(require("teacher")), conn=Depe
 def teacher_q_import(u=Depends(require("teacher")), conn=Depends(get_db), text: str = Form(...)):
     have = {" ".join(r["text"].split()).lower() for r in conn.execute("SELECT text FROM questions")}
     added = dup = 0
+    topic = None
     for line in text.splitlines():
         line = line.strip()
         key = " ".join(line.split()).lower()
         if not line:
             continue
+        if TOPIC_RE.match(line):
+            topic = " ".join(line.split())[:300]
+            continue
         if key in have:
             dup += 1
             continue
         have.add(key)
-        conn.execute("INSERT INTO questions(text) VALUES(?)", (line[:2000],))
+        conn.execute("INSERT INTO questions(text, topic) VALUES(?,?)", (line[:2000], topic))
         added += 1
     return back("/t/questions", f"{added} ta savol qo'shildi" + (f", {dup} ta takror o'tkazib yuborildi" if dup else ""))
 
@@ -975,10 +1013,11 @@ def teacher_q_delete(qid: int, u=Depends(require("teacher")), conn=Depends(get_d
     conn.execute("BEGIN IMMEDIATE")
     try:
         moved = 0
+        qtopic = (conn.execute("SELECT topic FROM questions WHERE id=?", (qid,)).fetchone() or {"topic": None})["topic"]
         # biriktirilgan talabalarga o`rniga boshqa (ularda yo`q) savol
         for a in conn.execute("SELECT user_id, pos FROM assigned WHERE question_id=?", (qid,)).fetchall():
             mine = [r["question_id"] for r in conn.execute("SELECT question_id FROM assigned WHERE user_id=?", (a["user_id"],))]
-            new = pick_questions(conn, 1, hard=set(mine) | {qid})
+            new = pick_questions(conn, 1, hard=set(mine) | {qid}, topic=qtopic)
             conn.execute("DELETE FROM assigned WHERE user_id=? AND question_id=?", (a["user_id"], qid))
             if new:
                 conn.execute("INSERT INTO assigned(user_id,question_id,pos) VALUES(?,?,?)", (a["user_id"], new[0], a["pos"]))

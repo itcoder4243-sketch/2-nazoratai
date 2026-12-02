@@ -22,7 +22,7 @@
 {% for q in qs %}
 <tr id="q{{ q.id }}" data-q="{{ q.id }} {{ q.text|lower }}" data-grp="" data-state="">
 <td>{{ q.id }}</td>
-<td>{{ q.text }}
+<td>{% if q.topic %}<span class="tag" style="margin-bottom:4px">{{ q.topic.split(".")[0] }}</span> {% endif %}{{ q.text }}
 <details class="ed"><summary class="btn sec sm">Tahrirlash</summary>
 <form method="post" action="/t/questions/edit/{{ q.id }}" data-c-title="{{ q.id }}-savolni saqlash"
   data-c-ok="Savol matni yangilanadi"
