@@ -255,6 +255,31 @@ def add_tenant(key, teacher_login, teacher_pw, teacher_name="Ustoz"):
     conn.close()
 
 
+def add_linked_tenant(key, grp, title, src=""):
+    """Shu ustozning yangi nazorat ishi (alohida baza): ustoz va `grp` guruh talabalari xuddi shu login va parollar
+    bilan nusxalanadi, shuning uchun bir marta kirib ikkala ishga o'tadi. Natija: nusxalangan talabalar soni."""
+    assert re.fullmatch(r"[a-z0-9]{2,30}", key) and key not in TENANTS
+    TENANTS[key] = str(Path(DB_PATH).parent / f"t_{key}.db")
+    _pools[key] = queue.LifoQueue()
+    migrate(key)
+    s, d = connect(src), connect(key)
+    try:
+        d.execute("BEGIN")
+        n = 0
+        for r in s.execute("SELECT * FROM users WHERE role='teacher' OR (role='student' AND grp=?) ORDER BY id", (grp,)):
+            d.execute("INSERT INTO users(role,name,login,salt,pw_hash,pw_plain,grp) VALUES(?,?,?,?,?,?,?)",
+                      (r["role"], r["name"], r["login"], r["salt"], r["pw_hash"], r["pw_plain"], r["grp"]))
+            n += r["role"] == "student"
+        for k in ("duration_min", "max_per_q", "penalty_points", "max_strikes"):  # baholash qoidalari bir xil
+            d.execute("UPDATE settings SET value=? WHERE key=?", (str(setting(s, k)), k))
+        d.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('exam_title',?)", (title,))
+        d.execute("COMMIT")
+        return n
+    finally:
+        s.close()
+        d.close()
+
+
 def migrate(tenant=""):
     conn = connect(tenant)
     conn.execute("PRAGMA journal_mode=WAL")  # bir marta: bazaga yoziladi va saqlanib qoladi
@@ -496,6 +521,7 @@ def render(request, name, **ctx):
     u = ctx.get("user")
     if u is not None and u["role"] == "teacher" and "nav_todo" not in ctx:
         ctx["nav_todo"] = nav_todo(tenant_of(request))
+        ctx["exams"] = exam_menu(tenant_of(request), u)
     # Starlette >=0.29: (request, name, ctx); eski versiya (Windows 8.1 uchun): (name, ctx+request)
     if _NEW_TR:
         return templates.TemplateResponse(request, name, ctx)
@@ -632,7 +658,7 @@ def clear_fails(conn, key):
 def index(request: Request, conn=Depends(get_db)):
     u = current_user(request, conn)
     if u:
-        return RedirectResponse("/t" if u["role"] == "teacher" else "/s", status_code=303)
+        return RedirectResponse("/t" if u["role"] == "teacher" else "/s/tests" if len(TENANTS) > 1 else "/s", status_code=303)
     return login_page(request, conn)
 
 
@@ -664,7 +690,7 @@ def login(request: Request, login: str = Form(...), password: str = Form(...), c
             return login_page(request, main, "Login yoki parol noto'g'ri")
         main.execute("DELETE FROM login_fails WHERE k=?", (f"{ip}|{key}",))
         try:
-            return start_session(tconn, u, now)
+            return start_session(tconn, u, now, "/s/tests" if u["role"] == "student" and len(TENANTS) > 1 else None)
         finally:
             if tconn is not main:
                 unpool(tconn)
@@ -673,13 +699,13 @@ def login(request: Request, login: str = Form(...), password: str = Form(...), c
             unpool(main)
 
 
-def start_session(conn, u, now):
+def start_session(conn, u, now, dest=None):
     tok = secrets.token_urlsafe(32)
     conn.execute("BEGIN")
     conn.execute("DELETE FROM sessions WHERE user_id=? OR created<?", (u["id"], int(now) - SESSION_TTL))  # bitta qurilma
     conn.execute("INSERT INTO sessions(token,user_id,created) VALUES(?,?,?)", (tok, u["id"], int(now)))
     conn.execute("COMMIT")
-    r = RedirectResponse("/t" if u["role"] == "teacher" else "/s", status_code=303)  # "/" orqali ortiqcha aylanmasiz
+    r = RedirectResponse(dest or ("/t" if u["role"] == "teacher" else "/s"), status_code=303)  # "/" orqali ortiqcha aylanmasiz
     r.set_cookie("sid", tok, httponly=True, samesite="lax", max_age=60 * 60 * 12, secure=COOKIE_SECURE)
     if conn.tenant:
         r.set_cookie("db", conn.tenant, httponly=True, samesite="lax", max_age=60 * 60 * 12, secure=COOKIE_SECURE)
@@ -703,6 +729,118 @@ def logout(request: Request, conn=Depends(get_db)):
     r.delete_cookie("sid")
     r.delete_cookie("db")
     return r
+
+
+# ---------------- bir odamning bir nechta nazorat ishi ----------------
+# Ustoz o'quvchini (yoki o'zini) boshqa bazaga xuddi shu login, tuz va parol xeshi bilan nusxalasa, ular bog'lanadi:
+# bir marta kirib, nazorat ishlari orasida o'tadi. Har bir ishning natijalari o'z bazasida, aralashmaydi.
+def linked(conn, u):
+    """[(baza, foydalanuvchi qatori)] TENANTS tartibida, joriy baza ham kiradi."""
+    out = []
+    for t in TENANTS:
+        if t == conn.tenant:
+            out.append((t, u))
+            continue
+        c = pooled(t)
+        try:
+            r = c.execute("SELECT * FROM users WHERE login=? AND role=? AND salt=? AND pw_hash=?",
+                          (u["login"], u["role"], u["salt"], u["pw_hash"])).fetchone()
+        finally:
+            unpool(c)
+        if r:
+            out.append((t, r))
+    return out
+
+
+def exam_title(t):
+    c = pooled(t)
+    try:
+        return setting_s(c, "exam_title", "Nazorat ishi")
+    finally:
+        unpool(c)
+
+
+def exam_card(t, r):
+    """Talabaning shu bazadagi nazorat ishi holati (Testlar oynasi uchun)."""
+    c = pooled(t)
+    try:
+        att = get_attempt(c, r["id"])
+        d = {"key": t, "title": setting_s(c, "exam_title", "Nazorat ishi"), "q_count": setting(c, "q_count"),
+             "minutes": setting(c, "duration_min"), "score": None}
+        if not att:
+            st = exam_window(c)["state"]
+            d["state"], d["btn"] = (("open", "Boshlash") if r["reopen"] or st == "open" else
+                                    ("stopped", "Ochish") if st in ("stopped", "closed") else ("before", "Ochish"))
+        elif att["submitted_at"] is None:
+            d["state"], d["btn"] = "going", "Ishga qaytish"
+        elif att["rejected"]:
+            d["state"], d["btn"] = "rejected", "Ko'rish"
+        elif att["disq"] and not att["graded"]:
+            d["state"], d["btn"] = "disq", "Ko'rish"
+        elif not att["graded"] or not setting(c, "results_published"):
+            d["state"], d["btn"] = "sent", "Ko'rish"
+        else:
+            mx = setting(c, "max_per_q") * c.execute("SELECT COUNT(*) FROM attempt_q WHERE attempt_id=?", (att["id"],)).fetchone()[0]
+            d["state"], d["btn"] = "graded", "Batafsil"
+            d["score"], d["max"], d["grade"] = att["total"] or 0, mx, grade_of(att["total"] or 0, mx)
+        return d
+    finally:
+        unpool(c)
+
+
+def exam_menu(tenant, u):
+    """Ustoz menyusi: bog'langan nazorat ishlari [(baza, nomi, joriymi)]; bitta bo'lsa bo'sh."""
+    if len(TENANTS) < 2:
+        return []
+    c = pooled(tenant)
+    try:
+        ls = linked(c, u)
+    finally:
+        unpool(c)
+    return [(t, exam_title(t), t == tenant) for t, _ in ls] if len(ls) > 1 else []
+
+
+def switch_exam(request, conn, u, t):
+    """Joriy sessiyani yopib, boshqa bazadagi o'sha odam nomidan yangi sessiya ochadi."""
+    for key, r in linked(conn, u):
+        if key == t and key != conn.tenant:
+            conn.execute("DELETE FROM sessions WHERE token=?", (request.cookies.get("sid", ""),))
+            c = pooled(t)
+            try:
+                return start_session(c, r, time.time())
+            finally:
+                unpool(c)
+    return RedirectResponse("/t" if u["role"] == "teacher" else "/s", status_code=303)
+
+
+@app.get("/s/tests")
+def student_tests(request: Request, u=Depends(require("student")), conn=Depends(get_db)):
+    ls = linked(conn, u)
+    if len(ls) < 2:
+        return RedirectResponse("/s", status_code=303)
+    return render(request, "s_tests.html", user=u, cards=[exam_card(t, r) for t, r in ls])
+
+
+@app.post("/s/go")
+def student_go(request: Request, u=Depends(require("student")), conn=Depends(get_db), t: str = Form("")):
+    return switch_exam(request, conn, u, t)
+
+
+@app.post("/t/go")
+def teacher_go(request: Request, u=Depends(require("teacher")), conn=Depends(get_db), t: str = Form("")):
+    return switch_exam(request, conn, u, t)
+
+
+def sync_pw(conn, u, salt, pw_hash, pw_plain):
+    """Parol o'zgarsa, bog'langan bazalardagi nusxasi ham o'zgaradi (aks holda bog'lanish uziladi)."""
+    for t, r in linked(conn, u):
+        if t != conn.tenant:
+            c = pooled(t)
+            try:
+                c.execute("UPDATE users SET salt=?, pw_hash=?, pw_plain=? WHERE id=?", (salt, pw_hash, pw_plain, r["id"]))
+                c.execute("DELETE FROM sessions WHERE user_id=?", (r["id"],))
+            finally:
+                unpool(c)
 
 
 # ---------------- talaba ----------------
@@ -735,6 +873,7 @@ def student_home(request: Request, u=Depends(require("student")), conn=Depends(g
             "SELECT aq.*, q.text FROM attempt_q aq JOIN questions q ON q.id=aq.question_id "
             "WHERE attempt_id=? ORDER BY pos", (att["id"],)).fetchall()
     return render(request, "s_home.html", user=u, att=att, items=items, mx=mx,
+                  multi=len(TENANTS) > 1 and len(linked(conn, u)) > 1, title=setting_s(conn, "exam_title", "Nazorat ishi"),
                   q_count=setting(conn, "q_count"), minutes=setting(conn, "duration_min"),
                   now=int(time.time()), win=exam_window(conn), published=setting(conn, "results_published"))
 
@@ -1192,6 +1331,7 @@ def teacher_student_pw(uid: int, u=Depends(require("teacher")), conn=Depends(get
         return back("/t/students")
     pw = password.strip() or gen_pw(s["name"])
     salt = secrets.token_hex(16)
+    sync_pw(conn, s, salt, hash_pw(pw, salt), seal_pw(pw))
     conn.execute("UPDATE users SET salt=?, pw_hash=?, pw_plain=? WHERE id=?", (salt, hash_pw(pw, salt), seal_pw(pw), uid))
     conn.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
     clear_fails(conn, s["login"])
@@ -1556,6 +1696,7 @@ def teacher_password(request: Request, u=Depends(require("teacher")), conn=Depen
     if len(new) < 8 or new.isdigit() or new.isalpha():
         return back("/t/settings#security", "Parol kamida 8 belgi bo'lsin va harf hamda raqamdan iborat bo'lsin")
     salt = secrets.token_hex(16)
+    sync_pw(conn, u, salt, hash_pw(new, salt), None)
     conn.execute("BEGIN")
     conn.execute("UPDATE users SET salt=?, pw_hash=?, pw_plain=NULL WHERE id=?", (salt, hash_pw(new, salt), u["id"]))
     # boshqa qurilmalardagi ustoz sessiyalari yopiladi, joriy sessiya qoladi

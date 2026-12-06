@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block body %}
+<main>
+<div class="card">
+<h2>Salom, {{ user.name }}!</h2>
+<p class="mut">Sizning nazorat ishlaringiz. Kerakli ishni tanlang.</p>
+</div>
+{% for c in cards %}
+<div class="card exam-card">
+<div class="mut">{{ loop.index }}-nazorat ishi</div>
+<h2>{{ c.title }}</h2>
+{% if c.state == 'graded' %}
+<div class="row">
+<div class="stat"><span class="mut">Ball</span><b>{{ c.score|round(1) }} / {{ c.max }}</b></div>
+<div class="stat"><span class="mut">Baho</span><b>{{ c.grade }}</b></div>
+</div>
+{% elif c.state == 'sent' %}<p>✅ Topshirilgan. Natija ustoz e'lon qilgandan keyin ko'rinadi.</p>
+{% elif c.state == 'going' %}<p class="ok-msg">Ish davom etmoqda: vaqt ketyapti.</p>
+{% elif c.state == 'rejected' %}<p class="err">✕ Ish qabul qilinmadi.</p>
+{% elif c.state == 'disq' %}<p class="err">⛔ Nazoratdan chetlashtirilgansiz.</p>
+{% elif c.state == 'open' %}<p>Hali topshirilmagan: <b>{{ c.q_count }} ta savol</b>, <b>{{ c.minutes }} daqiqa</b>.</p>
+{% elif c.state == 'before' %}<p class="mut">Hali boshlanmagan.</p>
+{% else %}<p class="mut">Hozir yopiq.</p>{% endif %}
+<form method="post" action="/s/go"><input type="hidden" name="t" value="{{ c.key }}">
+<button class="{{ 'ok' if c.state in ('open', 'going') else 'sec' }}">{{ c.btn }}</button></form>
+</div>
+{% endfor %}
+</main>
+{% endblock %}

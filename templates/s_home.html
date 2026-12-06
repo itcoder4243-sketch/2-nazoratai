@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <main>
+{% if multi %}<p class="noprint"><a href="/s/tests">← Barcha nazorat ishlari</a> · <b>{{ title }}</b></p>{% endif %}
 {% if not att %}
 <div class="card">
 <h2>Salom, {{ user.name }}!</h2>

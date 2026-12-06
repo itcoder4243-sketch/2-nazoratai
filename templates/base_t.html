@@ -3,12 +3,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ustoz paneli · Nazorat</title>
 <link rel="stylesheet" href="/static/style.css?v=9">
-<link rel="stylesheet" href="/static/teacher.css?v=15"></head>
+<link rel="stylesheet" href="/static/teacher.css?v=16"></head>
 <body class="t">
 <div class="shell">
 <aside class="side" id="side" aria-label="Asosiy menyu">
   <div class="brand"><span class="logo">{{ ic('logo') }}</span><div><b>Nazorat</b><small>Ustoz paneli</small></div></div>
   {% set p = request.url.path %}
+  {% if exams %}<div class="exams" role="group" aria-label="Nazorat ishlari">
+    {% for key, name, cur in exams %}<form method="post" action="/t/go" data-c-done="1"><input type="hidden" name="t" value="{{ key }}">
+    <button type="submit" class="{{ 'on' if cur }}"{% if cur %} aria-current="true" disabled{% endif %}>{{ name }}</button></form>{% endfor %}
+  </div>{% endif %}
   <nav>
     <a href="/t" class="{{ 'on' if p == '/t' }}">{{ ic('grid') }}<span>Dashboard</span></a>
     <a href="/t/review" class="{{ 'on' if p.startswith('/t/review') or p.startswith('/t/attempt') }}">{{ ic('pen') }}<span>Tekshirish</span>{% if nav_todo %}<em class="badge">{{ nav_todo }}</em>{% endif %}</a>

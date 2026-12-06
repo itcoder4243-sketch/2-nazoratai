@@ -250,3 +250,9 @@ svg.tl .mp{stroke:#ff6b6b;stroke-width:1.5}
 .tll{display:flex;gap:16px;margin:4px 0 10px;font-size:13px}
 .tll i{display:inline-block;width:14px;height:0;border-top:2px dashed #ffa94d;vertical-align:middle}
 .tll i.mp{border-top:2px solid #ff6b6b}
+/* bir nechta nazorat ishi: menyuda almashtirgich */
+.exams{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:14px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.exams form{margin:0}
+.exams button{width:100%;text-align:left;padding:9px 11px;border-radius:10px;background:transparent;color:#aab2cc;font-size:14px;font-weight:600;line-height:1.25;white-space:normal}
+.exams button:hover:not(:disabled){background:rgba(255,255,255,.06);color:#fff}
+.exams button.on{background:linear-gradient(135deg,rgba(124,131,255,.32),rgba(168,85,247,.2));color:#fff;opacity:1;cursor:default}
