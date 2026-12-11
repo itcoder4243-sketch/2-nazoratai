@@ -1,33 +1,67 @@
 {% extends "base_t.html" %}
 {% block body %}
 <main>
-<details class="card" style="margin-bottom:18px"{% if not qs %} open{% endif %}>
-<summary style="cursor:pointer"><b>Savollar qo'shish</b></summary>
-<form method="post" action="/t/questions/import" style="margin-top:12px" data-c-title="Savollarni qo'shish"
-  data-c-ok="Matndagi {@lines} qator savol sifatida bazaga qo'shiladi|Yangi savollar hali boshlamagan talabalarga ham tushishi mumkin"
-  data-c-bad="Bazada bor savollar qayta qo'shilmaydi">
-<label>Har qatorga bitta savol (Word/Excel'dan nusxalab qo'ysangiz bo'ladi). Bazada bor savollar qayta qo'shilmaydi.</label>
-<textarea name="text" required placeholder="1-savol matni&#10;2-savol matni&#10;..."></textarea>
-<p><button>Qo'shish</button></p>
-</form></details>
+{% set n_mcq = qs|selectattr('qtype', 'equalto', 'mcq')|list|length %}
+<div class="phead"><div><h1>Savollar</h1><p class="mut">Bazada {{ qs|length }} ta savol: {{ n_mcq }} test, {{ qs|length - n_mcq }} yozma.
+  Har o'quvchiga savollar tasodifiy, takrorlanmasdan va teng taqsimlanib tushadi.</p></div>
+  <div class="acts"><a class="btn sec" href="/t/qtemplate.xlsx">Excel shablon</a></div></div>
+
+<div class="cols2" style="margin-bottom:18px">
+<section class="card sec">
+<div class="bar"><h2>Bitta savol qo'shish</h2></div>
+<form method="post" action="/t/questions/one" id="qone" data-c-title="Savol qo'shish" data-c-ok="Savol bazaga qo'shiladi">
+<div class="seg" role="radiogroup" aria-label="Savol turi">
+  <label><input type="radio" name="qtype" value="mcq" checked> Test (A/B/C/D)</label>
+  <label><input type="radio" name="qtype" value="text"> Yozma</label></div>
+<label>Savol</label><textarea name="text" required style="min-height:80px" placeholder="Savol matni"></textarea>
+<div class="mcqf">
+{% for l in 'ABCDEF' %}<div class="optin{{ ' extra' if loop.index > 4 }}"><label class="chk"><input type="radio" name="correct" value="{{ l }}"{{ ' required' if loop.first }}> {{ l }}</label>
+<input name="opt_{{ loop.index0 }}" placeholder="{{ l }} variant{{ ' (ixtiyoriy)' if loop.index > 2 }}"></div>{% endfor %}
+<p class="mut">To'g'ri javob yonidagi doirachani belgilang. O'quvchilarda variantlar tartibi har xil bo'ladi.</p>
+</div>
+<details><summary class="mut" style="cursor:pointer">Mavzu (ixtiyoriy)</summary><input name="topic" placeholder="1-mavzu. Kirish"></details>
+<p><button class="ok">Qo'shish</button></p>
+</form></section>
+
+<section class="card sec">
+<div class="bar"><h2>{{ ic('upload') }} Excel orqali yuklash</h2></div>
+<p class="mut">Shablonni yuklab oling: har qatorga bitta savol, test bo'lsa A–D variantlar va to'g'ri javob harfi. Variantlar bo'sh bo'lsa, yozma savol.</p>
+<p><a class="btn sec sm" href="/t/qtemplate.xlsx">Shablonni yuklab olish (.xlsx)</a></p>
+<form method="post" action="/t/questions/upload" enctype="multipart/form-data" data-c-title="Savollarni yuklash"
+  data-c-ok="Fayldagi savollar bazaga qo'shiladi|Test savollari avtomatik baholanadi" data-c-bad="Xato qatorlar qo'shilmaydi (sababi ko'rsatiladi)">
+<div class="row tight"><div style="grid-column:span 2"><input type="file" name="file" accept=".xlsx,.csv" required></div>
+<div style="align-self:end"><button>Yuklash</button></div></div></form>
+<details style="margin-top:12px"><summary class="mut" style="cursor:pointer">Yoki matn sifatida qo'yish (Word'dan)</summary>
+<form method="post" action="/t/questions/import" style="margin-top:10px" data-c-title="Savollarni qo'shish"
+  data-c-ok="Matndagi savollar bazaga qo'shiladi" data-c-bad="Bazada bor savollar qayta qo'shilmaydi">
+<label>Har qatorga bitta yozma savol. Test savoli: savol, keyin «A) ...», «B) ...» qatorlari; to'g'ri variant oldiga * qo'ying yoki oxiriga «Javob: B» yozing.</label>
+<textarea name="text" required placeholder="O'zbekiston poytaxti qaysi?&#10;A) Samarqand&#10;*B) Toshkent&#10;C) Buxoro&#10;D) Xiva&#10;&#10;Mustaqillik haqida yozing"></textarea>
+<p><button>Qo'shish</button></p></form></details>
+</section>
+</div>
 
 <div class="card" style="margin-bottom:18px">
 <div class="bar"><h2>Baza: {{ qs|length }} ta savol</h2></div>
 <div class="filters" data-filter="#ql">
   <input data-f="q" type="search" placeholder="Savol matni yoki raqami bo'yicha qidirish...">
+  <select data-f="state"><option value="">Barcha turlar</option><option>Test</option><option>Yozma</option></select>
   <span class="mut">Ko'rsatilmoqda: <b data-count>{{ qs|length }}</b></span>
 </div>
 <p class="mut">"Biriktirilgan" — nechta talabaga oldindan tayinlangan; "Javob yozilgan" — nechta talaba bu savolni ochgan. Javob yozilgan savolni o'chirib bo'lmaydi, faqat tahrirlash mumkin. Biriktirilgan savol o'chirilsa, o'sha talabalarga o'rniga boshqa savol beriladi.</p>
 <div class="tbl"><table id="ql"><tr><th>#</th><th>Savol</th><th>Biriktirilgan</th><th>Javob yozilgan</th><th></th></tr>
 {% for q in qs %}
-<tr id="q{{ q.id }}" data-q="{{ q.id }} {{ q.text|lower }}" data-grp="" data-state="">
+<tr id="q{{ q.id }}" data-q="{{ q.id }} {{ q.text|lower }}" data-grp="" data-state="{{ 'Test' if q.qtype == 'mcq' else 'Yozma' }}">
 <td>{{ q.id }}</td>
-<td>{% if q.topic %}<span class="tag" style="margin-bottom:4px">{{ q.topic.split(".")[0] }}</span> {% endif %}{{ q.text }}
+<td><span class="tag {{ 'g' if q.qtype == 'mcq' else '' }}">{{ 'Test' if q.qtype == 'mcq' else 'Yozma' }}</span>
+{% if q.topic %}<span class="tag" style="margin-bottom:4px">{{ q.topic.split(".")[0] }}</span> {% endif %}{{ q.text }}
+{% if q.qtype == 'mcq' %}<div class="qopts">{% for o in mcq_view(q) %}<span class="{{ 'ok' if o.correct }}">{{ o.letter }}) {{ o.text }}</span>{% endfor %}</div>{% endif %}
 <details class="ed"><summary class="btn sec sm">Tahrirlash</summary>
 <form method="post" action="/t/questions/edit/{{ q.id }}" data-c-title="{{ q.id }}-savolni saqlash"
   data-c-ok="Savol matni yangilanadi"
   data-c-bad="{% if q.given %}Bu savolni ochgan {{ q.given }} ta talabada ham yangi matn ko'rinadi{% else %}Eski matn saqlanmaydi{% endif %}">
 <textarea name="text" required style="min-height:90px">{{ q.text }}</textarea>
+{% if q.qtype == 'mcq' %}{% for o in mcq_view(q) %}<div class="optin"><label class="chk"><input type="radio" name="correct" value="{{ o.letter }}"{{ ' checked' if o.correct }}> {{ o.letter }}</label>
+<input name="opt_{{ loop.index0 }}" value="{{ o.text }}"></div>{% endfor %}{% endif %}
 {% if q.given %}<p class="mut">⚠ Bu savolni {{ q.given }} ta talaba ochgan: o'zgartirsangiz ularda ham yangi matn ko'rinadi.</p>{% endif %}
 <p><button class="sm">Saqlash</button></p></form></details></td>
 <td>{{ q.asg }}</td><td>{{ q.given }}</td>
@@ -36,4 +70,11 @@
   data-c-bad="Savol bazadan butunlay o'chadi"><button class="bad sm" title="O'chirish">×</button></form>{% endif %}</td></tr>
 {% endfor %}</table></div></div>
 </main>
+<script>
+// bitta savol: "Yozma" tanlansa variantlar yashiriladi va majburiy bo'lmaydi
+(function(){const f=document.getElementById('qone');if(!f)return;const box=f.querySelector('.mcqf');
+function sync(){const mcq=f.qtype.value==='mcq';box.hidden=!mcq;
+  f.querySelector('input[name=correct]').required=mcq;['opt_0','opt_1'].forEach(n=>f.elements[n].required=mcq);}
+f.querySelectorAll('input[name=qtype]').forEach(r=>r.addEventListener('change',sync));sync();})();
+</script>
 {% endblock %}

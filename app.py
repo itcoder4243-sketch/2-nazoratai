@@ -498,6 +498,11 @@ def migrate(tenant=""):
                 "ALTER TABLE attempts ADD COLUMN last_seen INTEGER",
                 # mavzular: har talabaga har mavzudan bittadan savol (mavzusiz bazada eski tartib)
                 "ALTER TABLE questions ADD COLUMN topic TEXT",
+                # test savollari: variantlar (JSON), to'g'ri javob indeksi; har talabaga variantlar o'z tartibida
+                "ALTER TABLE questions ADD COLUMN qtype TEXT DEFAULT 'text'",
+                "ALTER TABLE questions ADD COLUMN options TEXT",
+                "ALTER TABLE questions ADD COLUMN correct INTEGER",
+                "ALTER TABLE attempt_q ADD COLUMN opt_order TEXT",
                 "CREATE TABLE IF NOT EXISTS snaps(attempt_id INTEGER NOT NULL, ts INTEGER NOT NULL, chars INTEGER NOT NULL)",
                 "CREATE INDEX IF NOT EXISTS ix_snaps ON snaps(attempt_id, ts)",
                 # indekslar: har saqlash/panel so`rovi butun jadvalni ko`rib chiqmasligi uchun
@@ -713,6 +718,7 @@ _NEW_TR = tuple(int(x) for x in starlette.__version__.split(".")[:2]) >= (0, 29)
 def nav_todo(tenant=""):
     conn = pooled(tenant)
     try:
+        auto_grade(conn)
         return conn.execute("SELECT COUNT(*) FROM attempts WHERE graded=0 AND rejected=0 AND "
                             "(submitted_at IS NOT NULL OR deadline < ?)", (int(time.time()),)).fetchone()[0]
     finally:
@@ -826,6 +832,80 @@ def pick_questions(conn, n, avoid=(), hard=(), topic=None):
             f"SELECT id FROM questions {where} ORDER BY used ASC, RANDOM() LIMIT ?",
             (*ex, n - len(out)))]
     return out
+
+# ---------------- test savollari (A/B/C/D): avtomatik baholanadi ----------------
+LETTERS = "ABCDEF"
+
+
+def _col(it, k):
+    try:
+        return it[k]
+    except (IndexError, KeyError):
+        return None
+
+
+def mcq_view(it):
+    """Test savoli talabaning ko'zi bilan: variantlar uning tartibida, qaysini tanlagani va qaysi to'g'ri."""
+    opts = json.loads(_col(it, "options") or "[]")
+    order = json.loads(_col(it, "opt_order") or "null") or list(range(len(opts)))
+    ans = str(_col(it, "answer") or "")
+    chosen = int(ans) if ans.isdigit() else None
+    return [{"letter": LETTERS[i], "text": opts[o], "idx": o, "chosen": o == chosen, "correct": o == _col(it, "correct")}
+            for i, o in enumerate(order) if o < len(opts)]
+
+
+def is_mcq(it):
+    return _col(it, "qtype") == "mcq"
+
+
+def answer_text(it):
+    """Javob matn ko'rinishida: yozma savolda o'zi, test savolida tanlangan variant ("B) ...")."""
+    if not is_mcq(it):
+        return _col(it, "answer") or ""
+    ch = next((v for v in mcq_view(it) if v["chosen"]), None)
+    return f"{ch['letter']}) {ch['text']}" if ch else ""
+
+
+def add_question(conn, text, topic=None, options=None, correct=None):
+    if options:
+        conn.execute("INSERT INTO questions(text, topic, qtype, options, correct) VALUES(?,?,'mcq',?,?)",
+                     (text[:2000], topic, json.dumps([o[:500] for o in options], ensure_ascii=False), correct))
+    else:
+        conn.execute("INSERT INTO questions(text, topic) VALUES(?,?)", (text[:2000], topic))
+
+
+def auto_grade(conn, aid=None):
+    """Yuborilgan ishlardagi test savollariga ball qo'yadi. Ishda faqat test savollari bo'lsa (chetlatilmagan),
+    ish to'liq baholanadi: jarima va qayta topshirish chegirmasi ham hisobga olinadi. Yozma savollarni ustoz baholaydi."""
+    where, args = ("a.id=? AND ", (aid,)) if aid else ("", ())
+    ids = [r[0] for r in conn.execute(
+        "SELECT DISTINCT a.id FROM attempts a JOIN attempt_q aq ON aq.attempt_id=a.id JOIN questions q ON q.id=aq.question_id "
+        f"WHERE {where}a.submitted_at IS NOT NULL AND a.rejected=0 AND a.graded=0 AND q.qtype='mcq' AND aq.score IS NULL", args)]
+    if not ids:
+        return
+    mx = setting(conn, "max_per_q")
+    for i in ids:
+        att = conn.execute("SELECT * FROM attempts WHERE id=?", (i,)).fetchone()
+        rows = conn.execute("SELECT aq.id, aq.answer, aq.score, q.qtype, q.correct FROM attempt_q aq "
+                            "JOIN questions q ON q.id=aq.question_id WHERE aq.attempt_id=?", (i,)).fetchall()
+        total, only_mcq = 0.0, True
+        for r in rows:
+            if r["qtype"] == "mcq":
+                sc = float(mx) if str(r["answer"] or "").isdigit() and int(r["answer"]) == r["correct"] else 0.0
+                conn.execute("UPDATE attempt_q SET score=? WHERE id=?", (sc, r["id"]))
+                total += sc
+            else:
+                only_mcq = False
+        if only_mcq and not att["disq"]:
+            deduct = calc_deduct(conn, att, strike_count(conn, i))
+            conn.execute("UPDATE attempts SET total=?, deduct=?, graded=1, graded_at=? WHERE id=? AND graded=0",
+                         (max(0.0, total - deduct - (att["carry"] or 0)), deduct, int(time.time()), i))
+
+
+templates.env.globals["mcq_view"] = mcq_view
+templates.env.globals["is_mcq"] = is_mcq
+templates.env.globals["answer_text"] = answer_text
+
 
 # ---------------- umumiy ----------------
 FAIL_WINDOW = 300     # soniya
@@ -969,6 +1049,9 @@ def exam_card(t, r):
     c = pooled(t)
     try:
         att = get_attempt(c, r["id"])
+        if att and att["submitted_at"] is not None and not att["graded"]:
+            auto_grade(c, att["id"])
+            att = c.execute("SELECT * FROM attempts WHERE id=?", (att["id"],)).fetchone()
         d = {"key": t, "title": setting_s(c, "exam_title", "Nazorat ishi"), "q_count": setting(c, "q_count"),
              "minutes": setting(c, "duration_min"), "score": None}
         if not att:
@@ -1074,10 +1157,13 @@ def get_attempt(conn, uid):
 @app.get("/s")
 def student_home(request: Request, u=Depends(require("student")), conn=Depends(get_db)):
     att = get_attempt(conn, u["id"])
+    if att and att["submitted_at"] is not None and not att["graded"]:
+        auto_grade(conn, att["id"])
+        att = conn.execute("SELECT * FROM attempts WHERE id=?", (att["id"],)).fetchone()
     items, mx = [], setting(conn, "max_per_q")
     if att and att["graded"] and setting(conn, "results_published"):
         items = conn.execute(
-            "SELECT aq.*, q.text FROM attempt_q aq JOIN questions q ON q.id=aq.question_id "
+            "SELECT aq.*, q.text, q.qtype, q.options, q.correct FROM attempt_q aq JOIN questions q ON q.id=aq.question_id "
             "WHERE attempt_id=? ORDER BY pos", (att["id"],)).fetchall()
     return render(request, "s_home.html", user=u, att=att, items=items, mx=mx,
                   multi=len(TENANTS) > 1 and len(linked(conn, u)) > 1, title=setting_s(conn, "exam_title", "Nazorat ishi"),
@@ -1113,7 +1199,13 @@ def student_start(u=Depends(require("student")), conn=Depends(get_db)):
             conn.execute("UPDATE users SET reopen=0 WHERE id=?", (u["id"],))
             aid = cur.lastrowid
             for i, qid in enumerate(ids, 1):
-                conn.execute("INSERT INTO attempt_q(attempt_id,question_id,pos) VALUES(?,?,?)", (aid, qid, i))
+                q = conn.execute("SELECT qtype, options FROM questions WHERE id=?", (qid,)).fetchone()
+                order = None
+                if q["qtype"] == "mcq":  # variantlar har talabada boshqa tartibda (qo'shnisinikidan ko'chirib bo'lmaydi)
+                    order = list(range(len(json.loads(q["options"] or "[]"))))
+                    secrets.SystemRandom().shuffle(order)
+                    order = json.dumps(order)
+                conn.execute("INSERT INTO attempt_q(attempt_id,question_id,pos,opt_order) VALUES(?,?,?,?)", (aid, qid, i, order))
                 conn.execute("UPDATE questions SET used=used+1 WHERE id=?", (qid,))
         conn.execute("COMMIT")
     except Exception:
@@ -1128,7 +1220,7 @@ def student_exam(request: Request, u=Depends(require("student")), conn=Depends(g
     if not att or att["submitted_at"] is not None:
         return RedirectResponse("/s", status_code=303)
     items = conn.execute(
-        "SELECT aq.id, aq.pos, aq.answer, q.text FROM attempt_q aq JOIN questions q ON q.id=aq.question_id "
+        "SELECT aq.id, aq.pos, aq.answer, aq.opt_order, q.text, q.qtype, q.options FROM attempt_q aq JOIN questions q ON q.id=aq.question_id "
         "WHERE attempt_id=? ORDER BY pos", (att["id"],)).fetchall()
     return render(request, "s_exam.html", user=u, att=att, items=items,
                   remaining=max(0, att["deadline"] - int(time.time())), total=att["deadline"] - att["started_at"],
@@ -1143,6 +1235,11 @@ def api_save(data: dict = Body(...), u=Depends(require("student")), conn=Depends
     if not att or att["submitted_at"] is not None:
         return JSONResponse({"ok": False, "submitted": True})
     answers = [(str(v)[:6000], int(k)) for k, v in (data.get("answers") or {}).items() if str(k).isdigit()]
+    if answers:  # test savoliga faqat mavjud variant raqami (yoki bo'sh) qabul qilinadi
+        nopt = {r["id"]: len(json.loads(r["options"] or "[]")) for r in conn.execute(
+            "SELECT aq.id, q.options FROM attempt_q aq JOIN questions q ON q.id=aq.question_id "
+            "WHERE aq.attempt_id=? AND q.qtype='mcq'", (att["id"],))}
+        answers = [(a, i) for a, i in answers if i not in nopt or a == "" or (a.isdigit() and int(a) < nopt[i])]
     events = [e for e in (data.get("v") or [])[:20] if isinstance(e, dict)]
     now = int(time.time())
     disq = False
@@ -1184,6 +1281,8 @@ def api_save(data: dict = Body(...), u=Depends(require("student")), conn=Depends
         conn.execute("ROLLBACK")
         raise
     if final or disq:
+        if final:
+            auto_grade(conn, att["id"])
         return JSONResponse({"ok": True, "submitted": True, "vdone": [str(e.get("id")) for e in events]})
     return JSONResponse({"ok": True, "submitted": False, "remaining": max(0, att["deadline"] - now),
                          "strikes": strike_count(conn, att["id"]), "vdone": [str(e.get("id")) for e in events]})
@@ -1261,6 +1360,13 @@ def results_data(conn):
             r["submitted_at"] = r["deadline"]
         r["state"] = state_of(r)
         r["left"] = max(0, int((r["deadline"] - now) // 60)) if r["state"] == "Yozmoqda" else None
+    if any(r["aid"] and r["submitted_at"] is not None and not r["graded"] and not r["rejected"] for r in rows):
+        auto_grade(conn)  # faqat test savollaridan iborat ishlar shu zahoti baholanadi
+        for r in rows:
+            if r["aid"] and not r["graded"]:
+                a = conn.execute("SELECT total, graded, graded_at FROM attempts WHERE id=?", (r["aid"],)).fetchone()
+                r.update(total=a["total"], graded=a["graded"], graded_at=a["graded_at"])
+                r["state"] = state_of(r)
     cnt = {s: sum(1 for r in rows if r["state"] == s) for s in STATES}
     graded = [r["total"] for r in rows if r["graded"]]
     stats = {
@@ -1392,34 +1498,200 @@ def teacher_questions(request: Request, u=Depends(require("teacher")), conn=Depe
     return render(request, "t_questions.html", user=u, qs=qs)
 
 
-@app.post("/t/questions/import")
-def teacher_q_import(u=Depends(require("teacher")), conn=Depends(get_db), text: str = Form(...)):
-    have = {" ".join(r["text"].split()).lower() for r in conn.execute("SELECT text FROM questions")}
-    added = dup = 0
-    topic = None
+OPT_RE = re.compile(r"^\s*([*+]?)\s*([A-Fa-f])\s*[\)\.]\s*([*+]?)\s*(.+)$")
+ANS_RE = re.compile(r"^\s*(?:to.?g.?ri\s+)?javob\s*[:\-]\s*([A-Fa-f])\s*\.?\s*$", re.I)
+
+
+def parse_questions(text):
+    """Matndan savollar. Oddiy qator = yozma savol. Ortidan «A) ...», «B) ...» qatorlari kelsa = test savoli;
+    to'g'ri javob: variant oldida * yoki +, yoki alohida «Javob: B» qatori. «1-mavzu.» qatori mavzuni belgilaydi.
+    Natija: ([(matn, mavzu, variantlar|None, to'g'ri|None)], [xato])."""
+    out, errs, topic, cur = [], [], None, None
+
+    def close():
+        if not cur:
+            return
+        if not cur["opts"]:
+            out.append((cur["text"], cur["topic"], None, None))
+        elif len(cur["opts"]) == 1:  # bitta "variant" = aslida harf bilan boshlangan alohida savol
+            out.append((cur["text"], cur["topic"], None, None))
+            out.append((cur["raw"][0], cur["topic"], None, None))
+        elif cur["correct"] is None:
+            errs.append(f"«{cur['text'][:60]}»: to'g'ri javob belgilanmagan (variant oldiga * qo'ying yoki «Javob: B» yozing)")
+        else:
+            out.append((cur["text"], cur["topic"], cur["opts"], cur["correct"]))
+
     for line in text.splitlines():
         line = line.strip()
-        key = " ".join(line.split()).lower()
         if not line:
             continue
         if TOPIC_RE.match(line):
-            topic = " ".join(line.split())[:300]
+            close()
+            cur, topic = None, " ".join(line.split())[:300]
             continue
+        m, a = OPT_RE.match(line), ANS_RE.match(line)
+        if cur and a and cur["opts"]:
+            i = LETTERS.index(a.group(1).upper())
+            if i < len(cur["opts"]):
+                cur["correct"] = i
+            continue
+        if cur and m and LETTERS.index(m.group(2).upper()) == len(cur["opts"]):
+            if m.group(1) or m.group(3):
+                cur["correct"] = len(cur["opts"])
+            cur["opts"].append(" ".join(m.group(4).split())[:500])
+            cur["raw"].append(line)
+            continue
+        close()
+        cur = {"text": line[:2000], "topic": topic, "opts": [], "raw": [], "correct": None}
+    close()
+    return out, errs
+
+
+def save_questions(conn, items):
+    """Bazada bor (bir xil matnli) savollar qayta qo'shilmaydi. Natija: (qo'shildi, takror)."""
+    have = {" ".join(r["text"].split()).lower() for r in conn.execute("SELECT text FROM questions")}
+    added = dup = 0
+    for text, topic, opts, correct in items:
+        key = " ".join(text.split()).lower()
         if key in have:
             dup += 1
             continue
         have.add(key)
-        conn.execute("INSERT INTO questions(text, topic) VALUES(?,?)", (line[:2000], topic))
+        add_question(conn, text, topic, opts, correct)
         added += 1
-    return back("/t/questions", f"{added} ta savol qo'shildi" + (f", {dup} ta takror o'tkazib yuborildi" if dup else ""))
+    return added, dup
+
+
+@app.post("/t/questions/import")
+def teacher_q_import(u=Depends(require("teacher")), conn=Depends(get_db), text: str = Form(...)):
+    items, errs = parse_questions(text)
+    added, dup = save_questions(conn, items)
+    n_mcq = sum(1 for i in items if i[2])
+    return back("/t/questions", f"{added} ta savol qo'shildi" + (f" ({n_mcq} tasi test)" if n_mcq else "")
+                + (f", {dup} ta takror o'tkazib yuborildi" if dup else "") + (f"; {len(errs)} ta xato: " + "; ".join(errs[:3]) if errs else ""))
+
+
+def form_options(form):
+    """Formadagi variantlar (opt_0..opt_5) va to'g'ri javob harfi -> ((variantlar, indeks), None) yoki (None, xato)."""
+    raw = [(LETTERS[i], " ".join(str(form.get(f"opt_{i}", "")).split())[:500]) for i in range(len(LETTERS))]
+    filled = [(l, t) for l, t in raw if t]
+    letter = str(form.get("correct", "")).strip().upper()
+    if len(filled) < 2:
+        return None, "Test savolida kamida 2 ta variant bo'lsin"
+    if letter not in [l for l, _ in filled]:
+        return None, "To'g'ri javobni belgilang (to'ldirilgan variantlardan biri)"
+    return ([t for _, t in filled], [l for l, _ in filled].index(letter)), None
+
+
+@app.post("/t/questions/one")
+async def teacher_q_one(request: Request, u=Depends(require("teacher")), conn=Depends(get_db)):
+    form = await request.form()
+    text = str(form.get("text", "")).strip()
+    topic = " ".join(str(form.get("topic", "")).split())[:300] or None
+    if not text:
+        return back("/t/questions", "Savol matnini yozing")
+    opts = correct = None
+    if form.get("qtype") == "mcq":
+        res, err = form_options(form)
+        if err:
+            return back("/t/questions", err)
+        opts, correct = res
+    added, _dup = save_questions(conn, [(text, topic, opts, correct)])
+    return back("/t/questions", ("Test savoli qo'shildi" if opts else "Savol qo'shildi") if added else "Bu savol bazada bor")
 
 
 @app.post("/t/questions/edit/{qid}")
-def teacher_q_edit(qid: int, u=Depends(require("teacher")), conn=Depends(get_db), text: str = Form(...)):
-    text = text.strip()
-    if text:
+async def teacher_q_edit(qid: int, request: Request, u=Depends(require("teacher")), conn=Depends(get_db)):
+    form = await request.form()
+    q = conn.execute("SELECT * FROM questions WHERE id=?", (qid,)).fetchone()
+    text = str(form.get("text", "")).strip()
+    if not q or not text:
+        return back("/t/questions")
+    if q["qtype"] == "mcq":
+        res, err = form_options(form)
+        if err:
+            return back(f"/t/questions#q{qid}", err)
+        opts, correct = res
+        if len(opts) != len(json.loads(q["options"] or "[]")) and conn.execute(
+                "SELECT 1 FROM attempt_q WHERE question_id=?", (qid,)).fetchone():
+            return back(f"/t/questions#q{qid}", "Bu savolni talabalar ochgan: variantlar sonini o'zgartirib bo'lmaydi "
+                                                "(matni va to'g'ri javobini o'zgartirsa bo'ladi)")
+        conn.execute("UPDATE questions SET text=?, options=?, correct=? WHERE id=?",
+                     (text[:2000], json.dumps(opts, ensure_ascii=False), correct, qid))
+        # hali baholanmagan ishlarda shu savol bali qayta hisoblanadi (to'g'ri javob o'zgargan bo'lishi mumkin)
+        conn.execute("UPDATE attempt_q SET score=NULL WHERE question_id=? AND attempt_id IN (SELECT id FROM attempts WHERE graded=0)", (qid,))
+    else:
         conn.execute("UPDATE questions SET text=? WHERE id=?", (text[:2000], qid))
     return RedirectResponse(f"/t/questions?msg={quote(f'{qid}-savol yangilandi')}#q{qid}", status_code=303)
+
+
+QTEMPLATE_HEAD = ["Savol", "A", "B", "C", "D", "E (ixtiyoriy)", "F (ixtiyoriy)", "To'g'ri javob (A-F)", "Mavzu (ixtiyoriy)"]
+MAX_Q_IMPORT = 5000
+
+
+@app.get("/t/qtemplate.xlsx")
+def teacher_q_template(u=Depends(require("teacher"))):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Savollar"
+    xl_head(ws, 1, QTEMPLATE_HEAD, [60, 22, 22, 22, 22, 16, 16, 18, 22])
+    ws.append(["NAMUNA: O'zbekiston poytaxti qaysi shahar?", "Samarqand", "Toshkent", "Buxoro", "Xiva", "", "", "B", ""])
+    ws.append(["NAMUNA: Mustaqillik kuni haqida yozing (yozma savol: variantlar bo'sh)", "", "", "", "", "", "", "", ""])
+    for row in ws.iter_rows(min_row=2, max_row=3):
+        for c in row:
+            c.font = Font(italic=True, color="888888")
+    ws.freeze_panes = "A2"
+    wi = wb.create_sheet("Yo'riqnoma")
+    wi.column_dimensions["A"].width = 110
+    for line in ["Qanday to'ldiriladi", "",
+                 "1. Har qatorga bitta savol. «Savol» ustuniga savol matni.",
+                 "2. TEST savoli: A, B, C, D ustunlariga variantlar (kerak bo'lsa E, F ham), «To'g'ri javob» ustuniga harf (masalan B).",
+                 "   Test savollari avtomatik baholanadi. Har o'quvchida variantlar tartibi boshqacha bo'ladi.",
+                 "3. YOZMA savol: variantlar va «To'g'ri javob» bo'sh qoladi. Uni o'quvchi yozadi, siz baholaysiz.",
+                 "4. «Mavzu» ustunini to'ldirsangiz, har o'quvchiga har mavzudan bittadan savol tushadi (masalan: 1-mavzu. Kirish).",
+                 "5. «NAMUNA:» bilan boshlanadigan qatorlar yuklanmaydi. Bazada bor savol qayta qo'shilmaydi.",
+                 f"6. Bir faylda ko'pi bilan {MAX_Q_IMPORT} ta savol. Saqlab, «Savollar» sahifasidagi «Excel orqali yuklash» bo'limidan yuklang."]:
+        wi.append([line])
+    wi["A1"].font = Font(bold=True, size=14)
+    return xlsx_response(wb, "savollar_shablon.xlsx")
+
+
+@app.post("/t/questions/upload")
+def teacher_q_upload(request: Request, u=Depends(require("teacher")), conn=Depends(get_db), file: UploadFile = File(...)):
+    data = file.file.read(2 * 1024 * 1024 + 1)
+    try:
+        if not data:
+            raise ValueError("Fayl bo'sh")
+        rows = read_table(data, file.filename or "", ncols=9)
+    except ValueError as e:
+        return back("/t/questions", str(e))
+    if rows and rows[0] and rows[0][0].strip().lower() == "savol":
+        rows = rows[1:]
+    items, errs = [], []
+    for line, r in enumerate(rows, 2):
+        r = (r + [""] * 9)[:9]
+        if not r[0] or r[0].upper().startswith("NAMUNA"):
+            continue
+        filled = [(LETTERS[i], r[1 + i]) for i in range(6) if r[1 + i]]
+        letter = r[7].strip().upper().rstrip(")").strip()
+        if not filled:
+            if letter:
+                errs.append((line, r[0], "To'g'ri javob yozilgan, lekin variantlar yo'q"))
+                continue
+            items.append((r[0], r[8] or None, None, None))
+        elif len(filled) < 2:
+            errs.append((line, r[0], "Test savolida kamida 2 ta variant bo'lsin"))
+        elif letter not in [l for l, _ in filled]:
+            errs.append((line, r[0], f"To'g'ri javob noto'g'ri: «{r[7]}» (to'ldirilgan variant harfi bo'lsin)"))
+        else:
+            items.append((r[0], r[8] or None, [t for _, t in filled], [l for l, _ in filled].index(letter)))
+    if len(items) > MAX_Q_IMPORT:
+        return back("/t/questions", f"Bir faylda ko'pi bilan {MAX_Q_IMPORT} ta savol bo'lsin")
+    added, dup = save_questions(conn, items)
+    return render(request, "t_qimport.html", user=u, added=added, dup=dup, errs=errs,
+                  n_mcq=sum(1 for i in items if i[2]), n_text=sum(1 for i in items if not i[2]))
 
 
 @app.post("/t/questions/delete/{qid}")
@@ -1641,7 +1913,7 @@ def _cell(v):
     return " ".join(str(v).split())
 
 
-def read_table(data, filename):
+def read_table(data, filename, ncols=6):
     """Excel (.xlsx) yoki CSV fayldan qatorlar. Buzilgan yoki haddan katta fayl uchun ValueError."""
     if filename.lower().endswith(".xlsx") or data[:2] == b"PK":
         import zipfile
@@ -1659,8 +1931,8 @@ def read_table(data, filename):
         rows = []
         try:
             for r in wb.worksheets[0].iter_rows(values_only=True):
-                rows.append([_cell(v) for v in r[:6]])
-                if len(rows) > MAX_IMPORT + 2:
+                rows.append([_cell(v) for v in r[:ncols]])
+                if len(rows) > 5002:
                     break
         finally:
             wb.close()
@@ -1673,7 +1945,7 @@ def read_table(data, filename):
         text = data.decode("cp1251", errors="replace")
     first = text.split("\n", 1)[0]
     delim = max(";,\t", key=first.count)
-    return [[_cell(c) for c in r[:6]] for r in csv.reader(io.StringIO(text), delimiter=delim)][:MAX_IMPORT + 3]
+    return [[_cell(c) for c in r[:ncols]] for r in csv.reader(io.StringIO(text), delimiter=delim)][:5003]
 
 
 @app.post("/t/students/import")
@@ -1858,10 +2130,11 @@ def teacher_attempt(aid: int, request: Request, u=Depends(require("teacher")), c
     if not att:
         return back("/t/review", "Urinish topilmadi (qayta topshirishga ruxsat berilgan bo'lishi mumkin)")
     finalize_if_expired(conn, att)
+    auto_grade(conn, aid)
     att = conn.execute(q, (aid,)).fetchone()
     items = conn.execute(
-        "SELECT aq.*, q.text FROM attempt_q aq JOIN questions q ON q.id=aq.question_id WHERE attempt_id=? ORDER BY pos",
-        (aid,)).fetchall()
+        "SELECT aq.*, q.text, q.qtype, q.options, q.correct FROM attempt_q aq JOIN questions q ON q.id=aq.question_id "
+        "WHERE attempt_id=? ORDER BY pos", (aid,)).fetchall()
     viol = conn.execute("SELECT * FROM violations WHERE attempt_id=? ORDER BY ts", (aid,)).fetchall()
     strikes = strike_count(conn, aid)
     sims = {it["id"]: similar_answers(conn, it) for it in items}
@@ -1935,11 +2208,15 @@ async def teacher_grade(aid: int, request: Request, u=Depends(require("teacher")
         return back(f"/t/attempt/{aid}", "Bu ish qabul qilinmagan: baholab bo'lmaydi. Qayta topshirishga ruxsat bering yoki ishni qayta oching.")
     mx = setting(conn, "max_per_q")
     total = 0.0
-    for r in conn.execute("SELECT id FROM attempt_q WHERE attempt_id=?", (aid,)).fetchall():
-        try:
-            sc = float(str(form.get(f"score_{r['id']}", "0")).replace(",", "."))
-        except ValueError:
-            sc = 0.0
+    for r in conn.execute("SELECT aq.id, aq.answer, q.qtype, q.correct FROM attempt_q aq JOIN questions q ON q.id=aq.question_id "
+                          "WHERE aq.attempt_id=?", (aid,)).fetchall():
+        if r["qtype"] == "mcq":  # test savoli: ball javobga qarab, qo'lda o'zgarmaydi
+            sc = float(mx) if str(r["answer"] or "").isdigit() and int(r["answer"]) == r["correct"] else 0.0
+        else:
+            try:
+                sc = float(str(form.get(f"score_{r['id']}", "0")).replace(",", "."))
+            except ValueError:
+                sc = 0.0
         sc = max(0.0, min(float(mx), sc))
         total += sc
         conn.execute("UPDATE attempt_q SET score=?, comment=? WHERE id=?",
@@ -1974,9 +2251,12 @@ def do_retake(conn, aid, carry=None, new_q=True):
     if not att:
         return None
     uid = att["user_id"]
-    items = [dict(r) for r in conn.execute(
-        "SELECT aq.question_id, aq.pos, aq.answer, aq.score, aq.comment, q.text FROM attempt_q aq "
-        "JOIN questions q ON q.id=aq.question_id WHERE attempt_id=? ORDER BY pos", (aid,))]
+    items = [dict(r, answer=answer_text(r)) for r in conn.execute(
+        "SELECT aq.question_id, aq.pos, aq.answer, aq.score, aq.comment, aq.opt_order, q.text, q.qtype, q.options, q.correct "
+        "FROM attempt_q aq JOIN questions q ON q.id=aq.question_id WHERE attempt_id=? ORDER BY pos", (aid,))]
+    for i in items:
+        for k in ("opt_order", "options", "correct", "qtype"):
+            i.pop(k, None)
     snap = dict(att, strikes=strike_count(conn, aid), items=items,
                 violations=[dict(r) for r in conn.execute("SELECT ts, kind, penalty FROM violations WHERE attempt_id=? ORDER BY ts", (aid,))])
     carry = default_carry(conn, att) if carry is None else max(0.0, carry)

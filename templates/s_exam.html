@@ -20,15 +20,22 @@
 <div class="exam">
 <nav id="qnav"><div class="mut lbl">Savollar</div>
 <div class="nums">{% for it in items %}<button type="button" class="qn" data-go="{{ loop.index0 }}">{{ it.pos }}</button>{% endfor %}</div>
-<div class="mut" id="qdone">0 / {{ items|length }} javob yozildi</div></nav>
+<div class="mut" id="qdone">0 / {{ items|length }} javob berildi</div></nav>
 <main>
 <div class="card mut" id="warn" style="display:none;background:#fff3bf;color:#8a5a00"></div>
 {% for it in items %}
 <div class="card qc" id="qc{{ loop.index0 }}">
 <div class="mut">Savol {{ it.pos }} / {{ items|length }}</div>
 <div class="q">{{ it.text }}</div>
+{% if is_mcq(it) %}
+<div class="opts" role="radiogroup" aria-label="Javob variantlari">{% for o in mcq_view(it) %}
+<label class="opt{{ ' on' if o.chosen }}"><input type="radio" name="o{{ it.id }}" value="{{ o.idx }}" data-idx="{{ o.idx }}"{% if o.chosen %} checked{% endif %}>
+<b>{{ o.letter }}</b><span>{{ o.text }}</span></label>{% endfor %}</div>
+<textarea data-id="{{ it.id }}" data-mcq="1" hidden>{{ it.answer }}</textarea>
+<div class="qfoot"><span class="mut">Bitta variantni tanlang</span>
+{% else %}
 <textarea data-id="{{ it.id }}" placeholder="Javobingizni o'zingiz yozing..." spellcheck="false" autocomplete="off">{{ it.answer }}</textarea>
-<div class="qfoot"><span class="mut cc">0 belgi</span>
+<div class="qfoot"><span class="mut cc">0 belgi</span>{% endif %}
 <span>{% if not loop.first %}<button type="button" class="sec sm" data-go="{{ loop.index0 - 1 }}">← Oldingi</button>{% endif %}
 {% if not loop.last %}<button type="button" class="sec sm" data-go="{{ loop.index0 + 1 }}">Keyingi →</button>{% endif %}</span></div>
 </div>
@@ -70,6 +77,11 @@ async function save(final,auto){
 function finish(){done=true;location.href='/s';}
 setInterval(()=>save(false),10000);
 tas.forEach(t=>t.addEventListener('blur',()=>save(false)));
+// test savoli: tanlangan variantning asl raqami yashirin maydonga yoziladi va darhol saqlanadi
+document.querySelectorAll('.opts input[type=radio]').forEach(r=>r.addEventListener('change',()=>{
+  const box=r.closest('.qc'),t=box.querySelector('textarea[data-mcq]');t.value=r.dataset.idx;
+  box.querySelectorAll('.opt').forEach(l=>l.classList.toggle('on',l.contains(r)));
+  t.dispatchEvent(new Event('input'));save(false);}));
 $('#finish').onclick=async()=>{armed=false;if(confirm('Ishni yuborasizmi? Qaytib bo\'lmaydi.')){await save(true);finish();}else setTimeout(()=>armed=true,800);};
 
 // --- taymer ---
@@ -153,7 +165,7 @@ function go(i){const c=cards[i];if(!c)return;c.scrollIntoView({behavior:'smooth'
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>go(+b.dataset.go)));
 function marks(){let n=0;tas.forEach((t,i)=>{const ok=t.value.trim().length>0;if(ok)n++;navb[i]&&navb[i].classList.toggle('done',ok);
   const cc=cards[i]&&cards[i].querySelector('.cc');if(cc)cc.textContent=t.value.length+' belgi';});
-  $('#qdone').textContent=n+' / '+tas.length+' javob yozildi';}
+  $('#qdone').textContent=n+' / '+tas.length+' javob berildi';}
 tas.forEach(t=>t.addEventListener('input',marks));marks();
 if('IntersectionObserver' in window){const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){const i=cards.indexOf(e.target);navb.forEach((b,j)=>b.classList.toggle('cur',j===i));}}),{rootMargin:'-40% 0px -55% 0px'});cards.forEach(c=>io.observe(c));}
 </script>

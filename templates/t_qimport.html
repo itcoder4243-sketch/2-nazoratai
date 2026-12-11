@@ -1,0 +1,19 @@
+{% extends "base_t.html" %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>Savollar yuklandi</h1>
+  <p class="mut">{{ added }} ta qo'shildi ({{ n_mcq }} test, {{ n_text }} yozma){% if dup %}, {{ dup }} tasi bazada bor edi{% endif %}{% if errs %}, {{ errs|length }} ta qatorda xato{% endif %}</p></div>
+  <div class="acts"><a class="btn" href="/t/questions">Savollar bazasi →</a></div></div>
+{% if errs %}
+<section class="card sec">
+<div class="bar"><h2 class="err">Qo'shilmagan qatorlar</h2></div>
+<p class="mut">Excel faylda shu qatorlarni tuzatib, faylni qayta yuklang: to'g'ri qatorlar takror qo'shilmaydi.</p>
+<div class="tbl"><table><tr><th>Qator</th><th>Savol</th><th>Sabab</th></tr>
+{% for line, text, e in errs %}<tr><td>{{ line }}</td><td>{{ text[:120] }}</td><td class="err">{{ e }}</td></tr>{% endfor %}</table></div>
+</section>
+{% else %}
+<section class="card sec"><p class="ok-msg">✓ Hamma qatorlar to'g'ri o'qildi.</p>
+<p class="mut">Test savollari avtomatik baholanadi. Har o'quvchiga savollar va variantlar o'z tartibida tushadi.</p></section>
+{% endif %}
+</main>
+{% endblock %}

@@ -260,3 +260,16 @@ svg.tl .mp{stroke:#ff6b6b;stroke-width:1.5}
 .subpill{display:block;padding:9px 12px;border-radius:12px;font-size:13px;font-weight:600;color:#a7f3d0;background:rgba(16,185,129,.1);box-shadow:inset 0 0 0 1px rgba(16,185,129,.25);text-decoration:none;margin-top:auto}
 .subpill.warn{color:#fde68a;background:rgba(251,191,36,.12);box-shadow:inset 0 0 0 1px rgba(251,191,36,.35)}
 .subpill+.me{margin-top:0}
+/* test savoli variantlari (ustoz panelida qorong'i fon) */
+body.t .opt{background:rgba(255,255,255,.04);border-color:var(--bd);color:inherit}
+body.t .opt b{background:rgba(255,255,255,.1);color:#cdd3ea}
+body.t .opt.ok{background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.5)}body.t .opt.ok b{background:#10b981;color:#fff}
+body.t .opt.no{background:rgba(251,113,133,.12);border-color:rgba(251,113,133,.5)}body.t .opt.no b{background:#e11d48;color:#fff}
+body.t .opt.on{background:rgba(124,131,255,.14);border-color:rgba(124,131,255,.6)}
+/* savollar: turi, variantlar */
+.seg{display:inline-flex;gap:4px;padding:4px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--bd);margin-bottom:10px}
+.seg label{display:flex;gap:6px;align-items:center;padding:7px 14px;border-radius:9px;cursor:pointer;font-weight:600;margin:0}
+.seg input{width:auto;margin:0}.seg label:has(input:checked){background:rgba(124,131,255,.25);color:#fff}
+.optin{display:grid;grid-template-columns:64px 1fr;gap:8px;align-items:center;margin-bottom:6px}
+.optin .chk{display:flex;gap:6px;align-items:center;margin:0;font-weight:700}.optin .chk input{width:auto;margin:0}
+.qopts{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;font-size:13px;color:var(--mut)}.qopts .ok{color:#6ee7b7;font-weight:700}

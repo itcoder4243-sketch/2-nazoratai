@@ -59,10 +59,15 @@
 <div class="card" style="margin-bottom:18px">
 <div class="mut">Savol {{ it.pos }}</div>
 <div class="q">{{ it.text }}</div>
+{% if is_mcq(it) %}
+<div class="opts ro">{% for o in mcq_view(it) %}<div class="opt{{ ' ok' if o.correct else ' no' if o.chosen }}"><b>{{ o.letter }}</b><span>{{ o.text }}{% if o.chosen %} <small>(talaba tanladi)</small>{% endif %}{% if o.correct %} <small>✓ to'g'ri javob</small>{% endif %}</span></div>{% endfor %}</div>
+<div class="row" style="margin-top:8px;grid-template-columns:110px 1fr">
+<div><label>Ball (avtomatik)</label><input class="sc" type="number" name="auto_{{ it.id }}" value="{{ (it.score or 0)|num }}" readonly tabindex="-1"></div>
+{% else %}
 <div class="ans">{{ it.answer or '(javob yo\'q)' }}</div>
 <div class="qs" data-for="score_{{ it.id }}">{% for v in [0, mx/4, mx/2, mx*3/4, mx] %}<button type="button" data-v="{{ v|num }}">{{ v|num }}</button>{% endfor %}</div>
 <div class="row" style="margin-top:8px;grid-template-columns:110px 1fr">
-<div><label>Ball (0–{{ mx }})</label><input class="sc" type="number" step="0.5" min="0" max="{{ mx }}" name="score_{{ it.id }}" value="{{ it.score if it.score is not none else '' }}" required></div>
+<div><label>Ball (0–{{ mx }})</label><input class="sc" type="number" step="0.5" min="0" max="{{ mx }}" name="score_{{ it.id }}" value="{{ it.score if it.score is not none else '' }}" required></div>{% endif %}
 <div><label>Izoh talabaga</label><input name="comment_{{ it.id }}" value="{{ it.comment or '' }}"></div>
 </div></div>
 {% endfor %}
@@ -87,7 +92,7 @@ ins.forEach(i=>i.addEventListener('input',sync));sync();})();
 </script>
 {% else %}
 <div class="card" style="margin-bottom:18px"><h3>{{ 'Yozilgan javoblar (qabul qilinmagan)' if att.rejected else 'Hozirgi javoblar' }}</h3>
-{% for it in items %}<div class="mut">Savol {{ it.pos }}</div><div class="q">{{ it.text }}</div><div class="ans" style="margin-bottom:12px">{{ it.answer or ('(javob yo\'q)' if att.rejected else '(hali yozmagan)') }}</div>{% endfor %}
+{% for it in items %}<div class="mut">Savol {{ it.pos }}</div><div class="q">{{ it.text }}</div><div class="ans" style="margin-bottom:12px">{{ answer_text(it) or ('(javob yo\'q)' if att.rejected else '(hali yozmagan)') }}</div>{% endfor %}
 </div>
 {% endif %}
 

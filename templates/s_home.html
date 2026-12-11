@@ -66,8 +66,12 @@ Ustoz qayta ruxsat bersa, shu sahifada «Boshlash» tugmasi chiqadi.</p></div>
 <div class="card">
 <div class="mut">Savol {{ it.pos }}</div>
 <div class="q">{{ it.text }}</div>
+{% if is_mcq(it) %}
+<div class="opts ro">{% for o in mcq_view(it) %}<div class="opt{{ ' ok' if o.correct else ' no' if o.chosen }}"><b>{{ o.letter }}</b><span>{{ o.text }}{% if o.chosen %} <small>(sizning javobingiz)</small>{% endif %}</span></div>{% endfor %}</div>
+{% if not answer_text(it) %}<p class="err">Javob belgilanmagan</p>{% endif %}
+{% else %}
 <div class="mut">Sizning javobingiz</div>
-<div class="ans">{{ it.answer or '(javob yo\'q)' }}</div>
+<div class="ans">{{ it.answer or '(javob yo\'q)' }}</div>{% endif %}
 <p><span class="tag {{ 'g' if it.score and it.score >= mx*0.7 else 'y' if it.score and it.score >= mx*0.4 else 'r' }}">{{ (it.score or 0)|round(1) }} / {{ mx }}</span></p>
 {% if it.comment %}<div class="mut">Izoh:</div><div class="ans">{{ it.comment }}</div>{% endif %}
 </div>
