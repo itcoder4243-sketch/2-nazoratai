@@ -1,0 +1,26 @@
+{% extends "a_base.html" %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>Yangi ustoz</h1><p class="mut">Ustozga alohida baza yaratiladi. Login va parol keyingi sahifada chiqadi.</p></div></div>
+<section class="card sec">
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<form method="post" action="/admin/new" data-c-title="Yangi ustoz yaratish"
+  data-c-ok="Ustoz: {name}|Fan: {subject}|O'quvchilar chegarasi: {max_students} (0 = cheklovsiz)|Muddat: {months} oy (0 = muddatsiz)">
+<div class="row tight">
+<div style="grid-column:span 2"><label>F.I.Sh.</label><input name="name" required value="{{ f.name or '' }}" placeholder="Karimov Anvar"></div>
+<div><label>Telefon</label><input name="phone" value="{{ f.phone or '' }}" placeholder="+998 90 123 45 67"></div>
+<div style="grid-column:span 2"><label>Fan</label><input name="subject" required value="{{ f.subject or '' }}" placeholder="Matematika"></div>
+<div><label>Login (ixtiyoriy)</label><input name="login" value="{{ f.login or '' }}" placeholder="avtomatik" autocapitalize="none"></div>
+</div>
+<h3>Obuna va chegaralar</h3>
+<div class="row tight">
+<div><label>O'quvchilar soni</label><input name="max_students" type="number" min="0" value="{{ f.max_students or 100 }}"><small class="mut">0 = cheklovsiz</small></div>
+<div><label>Fanlar soni</label><input name="max_subjects" type="number" min="0" max="100" value="{{ f.max_subjects or 1 }}"><small class="mut">0 = cheklovsiz</small></div>
+<div><label>Muddat</label><select name="months">
+  {% for m, t in [(1,'1 oy'),(3,'3 oy'),(6,'6 oy'),(12,'12 oy'),(0,'Muddatsiz')] %}<option value="{{ m }}"{% if (f.months or '1')|string == m|string %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+</div>
+<label>Izoh (faqat sizga ko'rinadi)</label><input name="note" value="{{ f.note or '' }}" placeholder="masalan: 12-maktab, to'lov 150 000 so'm">
+<p><button class="ok">Yaratish</button></p>
+</form></section>
+</main>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base_t.html" %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>Obuna</h1><p class="mut">Platformadan foydalanish muddati va chegaralar.</p></div></div>
+{% if not acc.active %}
+<section class="card sec" style="margin-bottom:18px">
+<h2 class="err">{{ 'Akkaunt vaqtincha bloklangan' if acc.reason == 'blocked' else 'Obuna muddati tugagan' }}</h2>
+<p>Ma'lumotlaringiz (o'quvchilar, savollar, natijalar) saqlanib turibdi. O'quvchilar hozircha yangi nazorat ishini boshlay olmaydi.
+Davom ettirish uchun administratorga murojaat qiling{% if contact %}: <b>{{ contact }}</b>{% endif %}.</p>
+<div class="acts"><a class="btn sec" href="/t/export.xlsx">Natijalarni yuklab olish (Excel)</a>
+<a class="btn sec" href="/t/students.csv">O'quvchilar login-parollari (CSV)</a></div>
+</section>
+{% endif %}
+<div class="kpis">
+<div class="card stat"><div class="ico">{{ ic('clock') }}</div><span class="mut">Muddat</span>
+  <b>{% if acc.expires_at %}{{ acc.days_left }}<span class="of">kun</span>{% else %}∞{% endif %}</b>
+  <small class="mut">{{ acc.expires_at|dtf ~ ' gacha' if acc.expires_at else 'muddatsiz' }}</small></div>
+<div class="card stat c2"><div class="ico">{{ ic('users') }}</div><span class="mut">O'quvchilar</span>
+  <b>{{ used }}{% if acc.max_students %}<span class="of">/ {{ acc.max_students }}</span>{% endif %}</b><small class="mut">{{ 'cheklovsiz' if not acc.max_students else 'chegara' }}</small></div>
+<div class="card stat c3"><div class="ico">{{ ic('book') }}</div><span class="mut">Fanlar</span>
+  <b>{{ subjects }}{% if acc.max_subjects %}<span class="of">/ {{ acc.max_subjects }}</span>{% endif %}</b><small class="mut">{{ 'cheklovsiz' if not acc.max_subjects else 'chegara' }}</small></div>
+</div>
+{% if acc.active and contact %}<p class="mut">Muddatni uzaytirish yoki chegarani oshirish uchun: <b>{{ contact }}</b></p>{% endif %}
+</main>
+{% endblock %}

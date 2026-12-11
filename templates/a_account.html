@@ -1,0 +1,63 @@
+{% extends "a_base.html" %}
+{% block body %}
+<main>
+{% set st = 'Bloklangan' if acc.reason == 'blocked' else 'Tugagan' if acc.reason == 'expired' else 'Faol' %}
+<div class="phead"><div><h1>{{ acc.name }}</h1>
+  <p class="mut">Login <code>{{ acc.login }}</code> · {{ acc.students }} o'quvchi · oxirgi faollik: {{ acc.last|dtf if acc.last else '—' }}</p></div>
+  <span class="tag {{ 'r' if st != 'Faol' else 'g' }}">{{ st }}</span></div>
+
+<div class="cols2">
+<section class="card sec">
+<div class="bar"><h2>Obuna</h2>{% if acc.expires_at %}<span class="tag {{ 'y' if acc.days_left <= 7 else 'g' }}">{{ acc.days_left }} kun qoldi</span>{% else %}<span class="tag">Muddatsiz</span>{% endif %}</div>
+<p>Muddat: <b>{{ acc.expires_at|dtf if acc.expires_at else 'muddatsiz' }}</b></p>
+<form method="post" action="/admin/a/{{ acc.id }}/extend" data-c-title="Obunani uzaytirish" data-c-ok="Muddat {months} oyga uzaytiriladi|Izoh: {note}">
+<div class="row tight">
+<div><label>Uzaytirish</label><select name="months">{% for m in [1, 3, 6, 12] %}<option value="{{ m }}">+{{ m }} oy</option>{% endfor %}</select></div>
+<div style="grid-column:span 2"><label>Izoh (to'lov summasi va h.k.)</label><input name="note" placeholder="150 000 so'm, Click"></div>
+<div style="align-self:end"><button class="ok">Uzaytirish</button></div></div></form>
+<details style="margin-top:10px"><summary class="mut" style="cursor:pointer">Aniq sana yoki muddatsiz</summary>
+<form method="post" action="/admin/a/{{ acc.id }}/extend" data-c-title="Muddatni belgilash" data-c-ok="Obuna {until} gacha bo'ladi">
+<div class="row tight"><div><label>Shu sanagacha</label><input type="date" name="until" required></div>
+<div style="align-self:end"><button class="sec">Belgilash</button></div></div></form>
+<form method="post" action="/admin/a/{{ acc.id }}/extend" data-c-title="Muddatsiz qilish" data-c-ok="Obuna muddati olib tashlanadi">
+<input type="hidden" name="unlimited" value="1"><button class="sec sm">Muddatsiz qilish</button></form></details>
+</section>
+
+<section class="card sec">
+<div class="bar"><h2>Kirish</h2></div>
+<p class="mut">Parol bazada ochiq saqlanmaydi. Ustoz unutsa, yangisini yarating: eski parol darhol ishlamay qoladi.</p>
+<div class="acts">
+<form method="post" action="/admin/a/{{ acc.id }}/password" data-c-title="Yangi parol" data-c-danger="1"
+  data-c-ok="Ustozga yangi parol yaratiladi|Hozirgi sessiyalari yopiladi" data-c-bad="Eski parol bilan endi kira olmaydi"><button class="sec">Yangi parol yaratish</button></form>
+<form method="post" action="/admin/a/{{ acc.id }}/block" data-c-title="{{ 'Blokdan chiqarish' if acc.blocked else 'Bloklash' }}" {% if not acc.blocked %}data-c-danger="1"{% endif %}
+  data-c-ok="{{ 'Ustoz va o\'quvchilari yana ishlay oladi' if acc.blocked else 'Ustoz paneli yopiladi, o\'quvchilar yangi ish boshlay olmaydi' }}"
+  data-c-bad="{{ '' if acc.blocked else 'Ma\'lumotlar o\'chmaydi, yozayotganlar ishini tugatadi' }}">
+  <button class="{{ 'ok' if acc.blocked else 'bad' }}">{{ 'Blokdan chiqarish' if acc.blocked else 'Bloklash' }}</button></form>
+</div>
+<h3>Fanlar ({{ acc.subjects|length }}{% if acc.max_subjects %} / {{ acc.max_subjects }}{% endif %})</h3>
+<ul>{% for k, t in acc.subjects %}<li>{{ t or 'Nazorat ishi' }}</li>{% endfor %}</ul>
+</section>
+</div>
+
+<section class="card sec" style="margin-top:18px">
+<div class="bar"><h2>Ma'lumot va chegaralar</h2></div>
+<form method="post" action="/admin/a/{{ acc.id }}/edit" data-c-title="Saqlash" data-c-ok="Ism: {name}|O'quvchilar: {max_students}, fanlar: {max_subjects} (0 = cheklovsiz)">
+<div class="row tight">
+<div style="grid-column:span 2"><label>F.I.Sh.</label><input name="name" required value="{{ acc.name }}"></div>
+<div><label>Telefon</label><input name="phone" value="{{ acc.phone or '' }}"></div>
+<div style="grid-column:span 2"><label>Fan</label><input name="subject" value="{{ acc.subject or '' }}"></div>
+<div><label>O'quvchilar soni</label><input name="max_students" type="number" min="0" value="{{ acc.max_students or 0 }}"><small class="mut">hozir {{ acc.students }} · 0 = cheklovsiz</small></div>
+<div><label>Fanlar soni</label><input name="max_subjects" type="number" min="0" max="100" value="{{ acc.max_subjects or 0 }}"><small class="mut">0 = cheklovsiz</small></div>
+</div>
+<label>Izoh</label><input name="note" value="{{ acc.note or '' }}">
+<p><button>Saqlash</button></p>
+</form></section>
+
+<section class="card sec" style="margin-top:18px">
+<div class="bar"><h2>Tarix</h2></div>
+<div class="tbl"><table><tr><th>Vaqt</th><th>Amal</th><th>Izoh</th></tr>
+{% for l in log %}<tr><td>{{ l.ts|dtf }}</td><td>{{ l.action }}</td><td>{{ l.note or '' }}</td></tr>
+{% else %}<tr><td colspan="3" class="mut">Hali yozuv yo'q.</td></tr>{% endfor %}</table></div>
+</section>
+</main>
+{% endblock %}

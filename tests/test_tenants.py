@@ -27,6 +27,11 @@ txt = "\n".join(f"{m}-mavzu. Mavzu {m}\n" + "\n".join(f"Psix {m}.{i} savol" for 
 P.post("/t/questions/import", data={"text": txt})
 P.post("/t/settings", data={"duration_min": 60, "q_count": 4, "max_per_q": 25, "penalty_points": 10, "max_strikes": 3, "exam_title": "Psixologiya"})
 P.post("/t/students/add", data={"text": "PSIX TALABA BIR; alimova; 111111; 214\nPSIX TALABA IKKI; talaba01; 222222; 215", "grp": ""})
+p0 = A.connect("psix")
+check("boshqa ustozdagi login (talaba01) qayta berilmaydi", p0.execute("SELECT COUNT(*) FROM users WHERE login='talaba01'").fetchone()[0] == 0)
+# platformadan oldin yaratilgan bir xil loginlar (eski bazalar) ham to'g'ri ishlashi kerak
+A.add_user(p0, "student", "PSIX TALABA IKKI", "talaba01", "222222")
+p0.execute("UPDATE users SET grp='215' WHERE login='talaba01'")
 
 m, p = A.connect(""), A.connect("psix")
 check("savollar aralashmadi (asosiy 100, psixologiya 80)", m.execute("select count(*) from questions").fetchone()[0] == 100

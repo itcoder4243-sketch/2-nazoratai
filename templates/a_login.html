@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Super admin{% endblock %}
+{% block header %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block bodyclass %}lg{% endblock %}
+{% block body %}
+<div class="center card login">
+<div class="lhead"><span class="lic" aria-hidden="true">★</span>
+<div><h2>Super admin</h2><div class="mut">Platformani boshqarish</div></div></div>
+<form method="post" action="/admin/login" autocomplete="off">
+<label for="lg">Login</label><input id="lg" name="login" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus>
+<label for="pw">Parol</label>
+<div class="pwbox"><input id="pw" name="password" type="password" autocomplete="current-password" required>
+<button type="button" class="eye" aria-label="Parolni ko'rsatish" onclick="const p=document.getElementById('pw');p.type=p.type==='password'?'text':'password';this.textContent=p.type==='password'?'👁':'🙈'">👁</button></div>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<p><button style="width:100%">Kirish</button></p>
+</form>
+</div>
+{% endblock %}

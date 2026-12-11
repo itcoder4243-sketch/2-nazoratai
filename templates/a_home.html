@@ -1,0 +1,35 @@
+{% extends "a_base.html" %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>Ustozlar</h1><p class="mut">Obunalar, chegaralar va foydalanish.</p></div>
+  <a class="btn" href="/admin/new">+ Yangi ustoz</a></div>
+
+<div class="kpis">
+<div class="card stat"><div class="ico">{{ ic('users') }}</div><span class="mut">Ustozlar</span><b>{{ kp.all }}</b><small class="mut">Faol: {{ kp.active }}</small></div>
+<div class="card stat c3"><div class="ico">{{ ic('clock') }}</div><span class="mut">7 kunda tugaydi</span><b>{{ kp.soon }}</b><small class="mut">uzaytirish kerak</small></div>
+<div class="card stat c4"><div class="ico">{{ ic('down') }}</div><span class="mut">Tugagan / bloklangan</span><b>{{ kp.off }}</b><small class="mut">kirish yopiq</small></div>
+<div class="card stat c2"><div class="ico">{{ ic('chart') }}</div><span class="mut">O'quvchilar</span><b>{{ kp.students }}</b><small class="mut">barcha ustozlarda</small></div>
+</div>
+
+<div class="card">
+<div class="filters" data-filter="#acl">
+  <input data-f="q" type="search" placeholder="Ism, fan, login yoki telefon bo'yicha qidirish...">
+  <select data-f="state"><option value="">Barcha holatlar</option><option>Faol</option><option>Tugaydi</option><option>Tugagan</option><option>Bloklangan</option></select>
+  <span class="mut">Ko'rsatilmoqda: <b data-count>{{ rows|length }}</b></span>
+</div>
+<div class="tbl"><table id="acl">
+<tr><th>Ustoz</th><th>Fan</th><th>Login</th><th>O'quvchilar</th><th>Muddat</th><th>Holat</th><th></th></tr>
+{% for r in rows %}
+{% set st = 'Bloklangan' if r.reason == 'blocked' else 'Tugagan' if r.reason == 'expired' else 'Tugaydi' if r.days_left is not none and r.days_left <= 7 else 'Faol' %}
+<tr data-q="{{ (r.name ~ ' ' ~ (r.subject or '') ~ ' ' ~ r.login ~ ' ' ~ (r.phone or ''))|lower }}" data-grp="" data-state="{{ st }}">
+<td><b>{{ r.name }}</b>{% if r.phone %}<br><small class="mut">{{ r.phone }}</small>{% endif %}</td>
+<td>{% for k, t in r.subjects %}{{ t or '—' }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+<td><code>{{ r.login }}</code></td>
+<td>{{ r.students }}{% if r.max_students %} / {{ r.max_students }}{% else %} <small class="mut">/ ∞</small>{% endif %}</td>
+<td>{% if r.expires_at %}{{ r.expires_at|dtf }}<br><small class="mut">{{ r.days_left }} kun</small>{% else %}<span class="mut">Muddatsiz</span>{% endif %}</td>
+<td><span class="tag {{ 'r' if st in ('Bloklangan','Tugagan') else 'y' if st == 'Tugaydi' else 'g' }}">{{ st }}</span></td>
+<td><a class="btn sec sm" href="/admin/a/{{ r.id }}">Boshqarish</a></td></tr>
+{% else %}<tr><td colspan="7" class="mut">Hali ustoz yo'q.</td></tr>{% endfor %}
+</table></div></div>
+</main>
+{% endblock %}

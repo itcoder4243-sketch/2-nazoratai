@@ -220,19 +220,38 @@ def connect(tenant=""):
 _pools = {t: queue.LifoQueue() for t in TENANTS}
 
 
+_scan = {"t": 0.0}
+
+
+def refresh_tenants(force=False):
+    """Boshqa worker (super admin paneli) yaratgan yangi ustoz bazalarini qayta ishga tushirmasdan topadi."""
+    if not force and time.time() - _scan["t"] < 3:
+        return
+    _scan["t"] = time.time()
+    for f in sorted(Path(DB_PATH).parent.glob("t_*.db")):
+        k = f.stem[2:]
+        if k not in TENANTS and re.fullmatch(r"t_[a-z0-9]{2,30}\.db", f.name):
+            _pools.setdefault(k, queue.LifoQueue())
+            TENANTS[k] = str(f)
+
+
 def tenant_of(request):
     t = request.cookies.get("db", "")
+    if t and t not in TENANTS:
+        refresh_tenants()
     return t if t in TENANTS else ""
 
 
 def checkpointer():
     """Fon oqimi: har 2 soniyada PASSIVE checkpoint. Yozuvchilarni bloklamaydi, so`rovlar diskni kutmaydi."""
-    conns = [sqlite3.connect(p, timeout=15, isolation_level=None, check_same_thread=False) for p in TENANTS.values()]
+    conns = {}
     while True:
         time.sleep(2)
-        for conn in conns:
+        for t, p in list(TENANTS.items()):
             try:
-                conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+                if t not in conns:
+                    conns[t] = sqlite3.connect(p, timeout=15, isolation_level=None, check_same_thread=False)
+                conns[t].execute("PRAGMA wal_checkpoint(PASSIVE)")
             except sqlite3.Error:
                 pass
 
@@ -240,19 +259,34 @@ def checkpointer():
 def init_db():
     for t in TENANTS:
         migrate(t)
+    platform_init()
     threading.Thread(target=checkpointer, daemon=True).start()
     threading.Thread(target=backup_loop, daemon=True).start()
 
 
 def add_tenant(key, teacher_login, teacher_pw, teacher_name="Ustoz"):
-    """Yangi ustoz uchun alohida baza (t_<key>.db). Boshqa worker'lar uni qayta ishga tushganda ko'radi."""
+    """Yangi ustoz uchun alohida baza (t_<key>.db). Fayl to'liq tayyor bo'lgach o'z nomini oladi:
+    boshqa worker'lar uni yarim tayyor holda ko'rmaydi."""
+    refresh_tenants(force=True)
     assert re.fullmatch(r"[a-z0-9]{2,30}", key) and key not in TENANTS
-    TENANTS[key] = str(Path(DB_PATH).parent / f"t_{key}.db")
+    final = Path(DB_PATH).parent / f"t_{key}.db"
+    assert not final.exists()
+    tmp = Path(DB_PATH).parent / f"new_{key}.db"
+    TENANTS[key] = str(tmp)
     _pools[key] = queue.LifoQueue()
-    migrate(key)
-    conn = connect(key)
-    add_user(conn, "teacher", teacher_name, teacher_login, teacher_pw, keep_plain=False)
-    conn.close()
+    try:
+        migrate(key)
+        conn = connect(key)
+        add_user(conn, "teacher", teacher_name, teacher_login, teacher_pw, keep_plain=False)
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.close()
+        os.replace(tmp, final)
+    except Exception:
+        TENANTS.pop(key, None)
+        for f in (tmp, Path(f"{tmp}-wal"), Path(f"{tmp}-shm")):
+            f.unlink(missing_ok=True)
+        raise
+    TENANTS[key] = str(final)
 
 
 def add_linked_tenant(key, grp, title, src=""):
@@ -278,6 +312,144 @@ def add_linked_tenant(key, grp, title, src=""):
     finally:
         s.close()
         d.close()
+
+
+# ---------------- platforma: ustoz akkauntlari, oylik obuna va chegaralar ----------------
+# Har ustoz akkaunti bir yoki bir nechta bazaga (fanga) ega. Chegara 0 = cheklovsiz, expires_at 0 = muddatsiz:
+# platformadan oldin bor bo'lgan ustozlar shunday ro'yxatga olinadi va hech narsa o'zgarmaydi.
+PLATFORM_DB = str(Path(DB_PATH).parent / "platform.db")
+PLATFORM_SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT, subject TEXT, note TEXT,
+  max_students INTEGER DEFAULT 0, max_subjects INTEGER DEFAULT 0, expires_at INTEGER DEFAULT 0,
+  blocked INTEGER DEFAULT 0, source TEXT DEFAULT 'admin', created INTEGER);
+CREATE TABLE IF NOT EXISTS tenants(key TEXT PRIMARY KEY, account_id INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, ts INTEGER, action TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS admin_sessions(token TEXT PRIMARY KEY, created INTEGER);
+CREATE INDEX IF NOT EXISTS ix_tenants_acc ON tenants(account_id);
+"""
+DAY = 86400
+
+
+def pconn():
+    c = sqlite3.connect(PLATFORM_DB, timeout=15, isolation_level=None, check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA synchronous=NORMAL")
+    return c
+
+
+def teacher_of(tenant):
+    c = pooled(tenant)
+    try:
+        return c.execute("SELECT * FROM users WHERE role='teacher' ORDER BY id LIMIT 1").fetchone()
+    finally:
+        unpool(c)
+
+
+def platform_init():
+    """Ro'yxatda yo'q bazalarni akkauntga biriktiradi. Ustozi boshqa bazadagi ustozning nusxasi bo'lsa (bog'langan
+    nazorat ishi), o'sha akkauntga qo'shiladi; aks holda yangi, cheklovsiz va muddatsiz akkaunt."""
+    c = pconn()
+    try:
+        c.execute("PRAGMA journal_mode=WAL")
+        c.executescript(PLATFORM_SCHEMA)
+        c.execute("BEGIN IMMEDIATE")
+        known = {r["key"]: r["account_id"] for r in c.execute("SELECT key, account_id FROM tenants")}
+        for t in list(TENANTS):
+            if t in known:
+                continue
+            tr, acc = teacher_of(t), None
+            if tr:
+                for k, a in known.items():
+                    kt = teacher_of(k) if k in TENANTS else None
+                    if kt and (kt["login"], kt["salt"], kt["pw_hash"]) == (tr["login"], tr["salt"], tr["pw_hash"]):
+                        acc = a
+                        break
+            if acc is None:
+                c2 = pooled(t)
+                try:
+                    subj = setting_s(c2, "exam_title", "")
+                finally:
+                    unpool(c2)
+                acc = c.execute("INSERT INTO accounts(name, subject, source, created) VALUES(?,?,'mavjud',?)",
+                                (tr["name"] if tr else "Ustoz", subj, int(time.time()))).lastrowid
+            c.execute("INSERT INTO tenants(key, account_id) VALUES(?,?)", (t, acc))
+            known[t] = acc
+        c.execute("COMMIT")
+    except Exception:
+        if c.in_transaction:
+            c.execute("ROLLBACK")
+        raise
+    finally:
+        c.close()
+
+
+_acct = {}
+
+
+def drop_account(keys=None):
+    for k in (keys if keys is not None else list(_acct)):
+        _acct.pop(k, None)
+
+
+def sub_info(r, keys):
+    now = time.time()
+    if not r:  # ro'yxatda yo'q (masalan sinov bazasi): cheklovsiz
+        return {"id": None, "name": "", "active": True, "reason": None, "expires_at": 0, "days_left": None,
+                "max_students": 0, "max_subjects": 0, "keys": keys, "blocked": 0}
+    exp = r["expires_at"] or 0
+    reason = "blocked" if r["blocked"] else "expired" if exp and now >= exp else None
+    return {**dict(r), "active": reason is None, "reason": reason,
+            "days_left": max(0, -int(-(exp - now) // DAY)) if exp else None, "keys": keys}
+
+
+def account(tenant):
+    """Shu baza egasining akkaunti va obuna holati (har worker'da 5 soniya xotirada)."""
+    c = _acct.get(tenant)
+    if c and time.time() - c[0] < 5:
+        return c[1]
+    p = pconn()
+    try:
+        r = p.execute("SELECT a.* FROM tenants t JOIN accounts a ON a.id=t.account_id WHERE t.key=?", (tenant,)).fetchone()
+        keys = [x[0] for x in p.execute("SELECT key FROM tenants WHERE account_id=? ORDER BY key", (r["id"],))] if r else [tenant]
+    finally:
+        p.close()
+    d = sub_info(r, keys)
+    _acct[tenant] = (time.time(), d)
+    return d
+
+
+def students_used(keys):
+    """Akkauntdagi o'quvchilar soni (bog'langan fanlardagi nusxalar bitta odam sanaladi)."""
+    logins = set()
+    for k in keys:
+        if k in TENANTS:
+            c = pooled(k)
+            try:
+                logins |= {r[0] for r in c.execute("SELECT login FROM users WHERE role='student'")}
+            finally:
+                unpool(c)
+    return len(logins)
+
+
+def login_taken(login, skip=None):
+    """Login biror ustoz bazasida bormi (skip = (baza, id): o'zini hisobga olmaslik). Loginlar platforma bo'yicha
+    yagona bo'lsa, kirishda kim ekanligi parolga qarab taxmin qilinmaydi."""
+    refresh_tenants()
+    for t in list(TENANTS):
+        c = pooled(t)
+        try:
+            r = c.execute("SELECT id FROM users WHERE login=?", (login,)).fetchone()
+        finally:
+            unpool(c)
+        if r and (t, r["id"]) != skip:
+            return True
+    return False
+
+
+def gen_teacher_pw(name):
+    """Ustoz paroli: o'qish oson, lekin taxmin qilib bo'lmaydi (masalan Karim-hwtp-482)."""
+    w = (slug(name.split()[0]) if name.split() else "")[:6].capitalize() or "Ustoz"
+    return f"{w}-{''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz') for _ in range(4))}-{secrets.randbelow(900) + 100}"
 
 
 def migrate(tenant=""):
@@ -493,11 +665,26 @@ def current_user(request, conn):
         (tok, int(time.time()) - SESSION_TTL)).fetchone()
 
 
+class SubRedir(Exception):
+    pass
+
+
+@app.exception_handler(SubRedir)
+async def _sub_redir(request, exc):
+    return RedirectResponse("/t/obuna", status_code=303)
+
+
+# obuna tugagan yoki bloklangan ustoz faqat shu sahifalarni ochadi: holat va o'z ma'lumotini yuklab olish
+SUB_FREE = {"/t/obuna", "/t/export.xlsx", "/t/export.csv", "/t/students.csv"}
+
+
 def require(role):
     def dep(request: Request, conn=Depends(get_db)):
         u = current_user(request, conn)
         if not u or u["role"] != role:
             raise Redir()
+        if role == "teacher" and request.url.path not in SUB_FREE and not account(conn.tenant)["active"]:
+            raise SubRedir()
         return u
 
     return dep
@@ -522,6 +709,7 @@ def render(request, name, **ctx):
     if u is not None and u["role"] == "teacher" and "nav_todo" not in ctx:
         ctx["nav_todo"] = nav_todo(tenant_of(request))
         ctx["exams"] = exam_menu(tenant_of(request), u)
+        ctx["sub"] = account(tenant_of(request))
     # Starlette >=0.29: (request, name, ctx); eski versiya (Windows 8.1 uchun): (name, ctx+request)
     if _NEW_TR:
         return templates.TemplateResponse(request, name, ctx)
@@ -673,7 +861,8 @@ def login(request: Request, login: str = Form(...), password: str = Form(...), c
         if login_blocked(main, ip, key):
             return login_page(request, main, "Juda ko'p urinish. 5 daqiqadan keyin qayta urining.")
         u, tconn, tried = None, None, False
-        for t in TENANTS:
+        refresh_tenants()
+        for t in list(TENANTS):
             c = main if t == "" else pooled(t)
             r = c.execute("SELECT * FROM users WHERE login=?", (key,)).fetchone()
             if r:
@@ -769,7 +958,8 @@ def exam_card(t, r):
              "minutes": setting(c, "duration_min"), "score": None}
         if not att:
             st = exam_window(c)["state"]
-            d["state"], d["btn"] = (("open", "Boshlash") if r["reopen"] or st == "open" else
+            d["state"], d["btn"] = (("stopped", "Ochish") if st == "off" else
+                                    ("open", "Boshlash") if r["reopen"] or st == "open" else
                                     ("stopped", "Ochish") if st in ("stopped", "closed") else ("before", "Ochish"))
         elif att["submitted_at"] is None:
             d["state"], d["btn"] = "going", "Ishga qaytish"
@@ -849,6 +1039,8 @@ def exam_window(conn, now=None):
     now = now or time.time()
     o, c, s = setting(conn, "open_at"), setting(conn, "close_at"), setting(conn, "stopped_at")
     st = "stopped" if s else "before" if o and now < o else "closed" if c and now >= c else "open"
+    if not account(conn.tenant)["active"]:  # ustoz obunasi tugagan yoki bloklangan: yangi ish boshlanmaydi
+        st = "off"
     return {"state": st, "open_at": o, "close_at": c, "stopped_at": s}
 
 
@@ -881,7 +1073,7 @@ def student_home(request: Request, u=Depends(require("student")), conn=Depends(g
 @app.post("/s/start")
 def student_start(u=Depends(require("student")), conn=Depends(get_db)):
     win = exam_window(conn)
-    if win["state"] != "open" and not u["reopen"] and \
+    if win["state"] == "off" or win["state"] != "open" and not u["reopen"] and \
             not conn.execute("SELECT 1 FROM attempts WHERE user_id=?", (u["id"],)).fetchone():
         return RedirectResponse("/s", status_code=303)
     conn.execute("BEGIN IMMEDIATE")
@@ -1245,7 +1437,7 @@ def make_login(conn, name):
     parts = name.split()
     base = ".".join(p for p in (slug(parts[0]) if parts else "", slug(parts[1]) if len(parts) > 1 else "") if p) or "talaba"
     login, i = base, 1
-    while conn.execute("SELECT 1 FROM users WHERE login=?", (login,)).fetchone():
+    while login_taken(login):
         i += 1
         login = f"{base}{i}"
     return login
@@ -1253,10 +1445,13 @@ def make_login(conn, name):
 
 def create_student(conn, name, grp=None, login=None, pw=None):
     name = " ".join(name.split())
+    acc = account(conn.tenant)
+    if acc["max_students"] and students_used(acc["keys"]) >= acc["max_students"]:
+        return None, f"Obuna chegarasi: ko'pi bilan {acc['max_students']} ta o'quvchi. Chegarani oshirish uchun administratorga murojaat qiling"
     login = (login or "").strip().lower() or make_login(conn, name)
     if not re.fullmatch(r"[a-z0-9._-]{2,60}", login):
         return None, f"Login noto'g'ri: {login} (faqat lotin harf, raqam, . _ -)"
-    if conn.execute("SELECT 1 FROM users WHERE login=?", (login,)).fetchone():
+    if login_taken(login):
         return None, f"Login band: {login}"
     pw = (pw or "").strip() or gen_pw(name)
     add_user(conn, "student", name, login, pw)
@@ -1317,7 +1512,7 @@ def teacher_student_edit(uid: int, u=Depends(require("teacher")), conn=Depends(g
     login = login.strip().lower()
     if not re.fullmatch(r"[a-z0-9._-]{2,60}", login):
         return back(f"/t/students/{uid}", "Login noto'g'ri (faqat lotin harf, raqam, . _ -)")
-    if conn.execute("SELECT 1 FROM users WHERE login=? AND id<>?", (login, uid)).fetchone():
+    if login_taken(login, skip=(conn.tenant, uid)):
         return back(f"/t/students/{uid}", f"Login band: {login}")
     conn.execute("UPDATE users SET name=?, grp=?, login=? WHERE id=? AND role='student'",
                  (" ".join(name.split()), grp.strip() or None, login, uid))
@@ -1754,7 +1949,8 @@ def backup_loop():
     time.sleep(20)
     while True:
         try:
-            for t in TENANTS:
+            refresh_tenants()
+            for t in list(TENANTS):
                 today = backup_dir(t) / f"nazorat_kunlik_{fmt_ts(time.time(), '%Y-%m-%d')}.db"
                 if not today.exists():
                     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -1763,6 +1959,23 @@ def backup_loop():
                             fcntl.flock(lock, fcntl.LOCK_EX)
                         if not today.exists():
                             print("[nazorat] kunlik zaxira:", t or "asosiy", make_backup("kunlik", t), flush=True)
+            pdir = BACKUP_DIR / "_platform"  # akkauntlar va obunalar ro'yxati
+            pday = pdir / f"platform_{fmt_ts(time.time(), '%Y-%m-%d')}.db"
+            if not pday.exists():
+                pdir.mkdir(parents=True, exist_ok=True)
+                with open(BACKUP_DIR / ".lock", "w") as lock:
+                    if fcntl:
+                        fcntl.flock(lock, fcntl.LOCK_EX)
+                    if not pday.exists():
+                        src, out = sqlite3.connect(PLATFORM_DB, timeout=30), sqlite3.connect(str(pday.with_suffix(".tmp")))
+                        try:
+                            src.backup(out)
+                        finally:
+                            out.close()
+                            src.close()
+                        os.replace(pday.with_suffix(".tmp"), pday)
+                        for old in sorted(pdir.glob("platform_*.db"))[:-BACKUP_KEEP]:
+                            old.unlink(missing_ok=True)
         except Exception as e:  # zaxira xatosi ilovani to'xtatmasin
             print("[nazorat] zaxira xatosi:", e, flush=True)
         time.sleep(600)
@@ -1906,6 +2119,341 @@ def teacher_export_xlsx(u=Depends(require("teacher")), conn=Depends(get_db)):
     fname = f"natijalar_{fmt_ts(time.time(), '%Y-%m-%d_%H-%M')}.xlsx"
     return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename={fname}"})
+
+
+# ---------------- ustoz: obuna holati ----------------
+ADMIN_CONTACT = os.environ.get("ADMIN_CONTACT", "")  # obuna uchun bog'lanish (telefon yoki Telegram), sahifada ko'rinadi
+
+
+@app.get("/t/obuna")
+def teacher_subscription(request: Request, u=Depends(require("teacher")), conn=Depends(get_db)):
+    acc = account(conn.tenant)
+    return render(request, "t_obuna.html", user=u, acc=acc, used=students_used(acc["keys"]),
+                  subjects=len(acc["keys"]), contact=ADMIN_CONTACT)
+
+
+# ---------------- super admin paneli ----------------
+# Login va parol faqat muhit o'zgaruvchisida (Railway Variables): SUPERADMIN_LOGIN, SUPERADMIN_PASSWORD (kamida 12 belgi).
+# Ular berilmagan bo'lsa /admin umuman yo'q (404).
+from fastapi import HTTPException
+
+ADMIN_LOGIN = os.environ.get("SUPERADMIN_LOGIN", "").strip().lower()
+_ADMIN_SALT = secrets.token_hex(16)
+_ADMIN_HASH = (hash_pw(os.environ.get("SUPERADMIN_PASSWORD", ""), _ADMIN_SALT)
+               if ADMIN_LOGIN and len(os.environ.get("SUPERADMIN_PASSWORD", "")) >= 12 else None)
+if ADMIN_LOGIN and not _ADMIN_HASH:
+    print("[nazorat] SUPERADMIN_PASSWORD kamida 12 belgi bo'lishi kerak: super admin paneli o'chiq", flush=True)
+ADMIN_TTL = 8 * 3600
+ADMIN_FAILS = 5  # 15 daqiqada bitta IP dan shuncha xato: keyin blok
+
+
+class AdminRedir(Exception):
+    pass
+
+
+@app.exception_handler(AdminRedir)
+async def _admin_redir(request, exc):
+    return RedirectResponse("/admin/login", status_code=303)
+
+
+def _tok_hash(tok):
+    return hashlib.sha256(tok.encode()).hexdigest()  # bazada token emas, uning xeshi: zaxira qo'lga tushsa ham kirib bo'lmaydi
+
+
+def same_origin(request):
+    """Boshqa saytdan yuborilgan forma (CSRF) rad etiladi."""
+    o = request.headers.get("origin")
+    if o and urlparse(o).netloc != request.headers.get("host"):
+        raise HTTPException(403)
+
+
+def require_admin(request: Request):
+    if not _ADMIN_HASH:
+        raise HTTPException(404)
+    tok = request.cookies.get("adm")
+    p = pconn()
+    try:
+        ok = tok and p.execute("SELECT 1 FROM admin_sessions WHERE token=? AND created>?",
+                               (_tok_hash(tok), int(time.time()) - ADMIN_TTL)).fetchone()
+    finally:
+        p.close()
+    if not ok:
+        raise AdminRedir()
+    if request.method == "POST":
+        same_origin(request)
+    return ADMIN_LOGIN
+
+
+def last_activity(keys):
+    t = 0
+    for k in keys:
+        if k in TENANTS:
+            c = pooled(k)
+            try:
+                t = max(t, c.execute("SELECT MAX(x) FROM (SELECT MAX(created) x FROM sessions UNION ALL "
+                                     "SELECT MAX(started_at) FROM attempts)").fetchone()[0] or 0)
+            finally:
+                unpool(c)
+    return t
+
+
+def account_rows(aid=None):
+    p = pconn()
+    try:
+        rows = p.execute("SELECT * FROM accounts" + (" WHERE id=?" if aid else " ORDER BY id DESC"), (aid,) if aid else ()).fetchall()
+        keys = {}
+        for r in p.execute("SELECT key, account_id FROM tenants ORDER BY key"):
+            keys.setdefault(r["account_id"], []).append(r["key"])
+    finally:
+        p.close()
+    refresh_tenants()
+    out = []
+    for r in rows:
+        ks = [k for k in keys.get(r["id"], []) if k in TENANTS]
+        d = sub_info(r, ks)
+        t = teacher_of(ks[0]) if ks else None
+        d.update(login=t["login"] if t else "—", students=students_used(ks), subjects=[(k, exam_title(k)) for k in ks],
+                 last=last_activity(ks))
+        out.append(d)
+    return out
+
+
+def admin_int(v, lo=0, hi=100000):
+    try:
+        return min(hi, max(lo, int(v)))
+    except (TypeError, ValueError):
+        return lo
+
+
+def log_action(p, aid, action, note=""):
+    p.execute("INSERT INTO payments(account_id, ts, action, note) VALUES(?,?,?,?)", (aid, int(time.time()), action, note[:300]))
+
+
+def create_account(name, phone, subject, login, max_students, max_subjects, months, note="", source="admin", pw=None):
+    """Yangi ustoz: alohida baza + akkaunt. Natija: ({id, login, pw, key}, None) yoki (None, xato)."""
+    name, subject = " ".join(name.split())[:120], " ".join(subject.split())[:120]
+    if not name or not subject:
+        return None, "Ism va fan kiritilishi shart"
+    login = (login or "").strip().lower()
+    if login and not re.fullmatch(r"[a-z0-9._-]{3,40}", login):
+        return None, "Login noto'g'ri (3-40 belgi: lotin harf, raqam, . _ -)"
+    if not login:
+        base = (slug(name.split()[0]) or "ustoz")[:20]
+        login = base
+        while login_taken(login):
+            login = f"{base}{secrets.randbelow(900) + 100}"
+    elif login_taken(login):
+        return None, f"Login band: {login}"
+    pw = pw or gen_teacher_pw(name)
+    key = "u" + secrets.token_hex(4)
+    while key in TENANTS or (Path(DB_PATH).parent / f"t_{key}.db").exists():
+        key = "u" + secrets.token_hex(4)
+    add_tenant(key, login, pw, name)
+    c = connect(key)
+    c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('exam_title',?)", (subject,))
+    c.close()
+    now = int(time.time())
+    p = pconn()
+    try:
+        p.execute("BEGIN IMMEDIATE")
+        aid = p.execute("INSERT INTO accounts(name, phone, subject, note, max_students, max_subjects, expires_at, source, created) "
+                        "VALUES(?,?,?,?,?,?,?,?,?)", (name, (phone or "").strip()[:40], subject, (note or "").strip()[:500],
+                                                     max_students, max_subjects, now + months * 30 * DAY if months else 0, source, now)).lastrowid
+        p.execute("INSERT INTO tenants(key, account_id) VALUES(?,?)", (key, aid))
+        log_action(p, aid, "Yaratildi", f"{months} oy" if months else "muddatsiz")
+        p.execute("COMMIT")
+    finally:
+        p.close()
+    return {"id": aid, "login": login, "pw": pw, "key": key}, None
+
+
+def admin_render(request, name, **ctx):
+    canon = os.environ.get("CANONICAL_HOST")
+    return render(request, name, admin_login=ADMIN_LOGIN, site=f"https://{canon}" if canon else str(request.base_url).rstrip("/"), **ctx)
+
+
+@app.get("/admin/login")
+def admin_login_page(request: Request):
+    if not _ADMIN_HASH:
+        raise HTTPException(404)
+    return render(request, "a_login.html", error=None)
+
+
+@app.post("/admin/login")
+def admin_login(request: Request, login: str = Form(...), password: str = Form(...)):
+    if not _ADMIN_HASH:
+        raise HTTPException(404)
+    same_origin(request)
+    ip, now = client_ip(request), int(time.time())
+    main = pooled("")
+    try:
+        if main.execute("SELECT COUNT(*) FROM login_fails WHERE k=? AND ts>?", (f"{ip}|@admin", now - 900)).fetchone()[0] >= ADMIN_FAILS:
+            return render(request, "a_login.html", error="Juda ko'p urinish. 15 daqiqadan keyin qayta urining.")
+        good = secrets.compare_digest(hash_pw(password, _ADMIN_SALT), _ADMIN_HASH)
+        if not (good and secrets.compare_digest(login.strip().lower(), ADMIN_LOGIN)):
+            main.execute("INSERT INTO login_fails(k, ts) VALUES(?,?)", (f"{ip}|@admin", now))
+            print(f"[nazorat] super admin: noto'g'ri kirish, IP {ip}", flush=True)
+            return render(request, "a_login.html", error="Login yoki parol noto'g'ri")
+        main.execute("DELETE FROM login_fails WHERE k=?", (f"{ip}|@admin",))
+    finally:
+        unpool(main)
+    tok = secrets.token_urlsafe(32)
+    p = pconn()
+    try:
+        p.execute("DELETE FROM admin_sessions WHERE created<?", (now - ADMIN_TTL,))
+        p.execute("INSERT INTO admin_sessions(token, created) VALUES(?,?)", (_tok_hash(tok), now))
+    finally:
+        p.close()
+    print(f"[nazorat] super admin kirdi, IP {ip}", flush=True)
+    r = RedirectResponse("/admin", status_code=303)
+    r.set_cookie("adm", tok, httponly=True, samesite="strict", max_age=ADMIN_TTL, secure=COOKIE_SECURE, path="/admin")
+    return r
+
+
+@app.post("/admin/logout")
+def admin_logout(request: Request, _=Depends(require_admin)):
+    p = pconn()
+    try:
+        p.execute("DELETE FROM admin_sessions WHERE token=?", (_tok_hash(request.cookies.get("adm", "")),))
+    finally:
+        p.close()
+    r = RedirectResponse("/admin/login", status_code=303)
+    r.delete_cookie("adm", path="/admin")
+    return r
+
+
+@app.get("/admin")
+def admin_home(request: Request, _=Depends(require_admin)):
+    rows, now = account_rows(), time.time()
+    kp = {"all": len(rows), "active": sum(r["active"] for r in rows),
+          "soon": sum(1 for r in rows if r["active"] and r["expires_at"] and r["expires_at"] - now <= 7 * DAY),
+          "off": sum(not r["active"] for r in rows), "students": sum(r["students"] for r in rows)}
+    return admin_render(request, "a_home.html", rows=rows, kp=kp)
+
+
+@app.get("/admin/new")
+def admin_new_page(request: Request, _=Depends(require_admin)):
+    return admin_render(request, "a_new.html", error=None, f={})
+
+
+@app.post("/admin/new")
+def admin_new(request: Request, _=Depends(require_admin), name: str = Form(""), phone: str = Form(""), subject: str = Form(""),
+              login: str = Form(""), max_students: str = Form("100"), max_subjects: str = Form("1"), months: str = Form("1"),
+              note: str = Form("")):
+    res, err = create_account(name, phone, subject, login, admin_int(max_students), admin_int(max_subjects, 0, 100),
+                              admin_int(months, 0, 36), note)
+    if err:
+        return admin_render(request, "a_new.html", error=err, f=dict(name=name, phone=phone, subject=subject, login=login,
+                            max_students=max_students, max_subjects=max_subjects, months=months, note=note))
+    # parol faqat shu javobda ko'rinadi (manzil satriga yoki bazaga ochiq holda yozilmaydi)
+    return admin_render(request, "a_created.html", res=res, acc=account_rows(res["id"])[0], title="Ustoz yaratildi")
+
+
+def admin_acc(aid):
+    rows = account_rows(aid)
+    if not rows:
+        raise HTTPException(404)
+    return rows[0]
+
+
+@app.get("/admin/a/{aid}")
+def admin_account(aid: int, request: Request, _=Depends(require_admin)):
+    acc = admin_acc(aid)
+    p = pconn()
+    try:
+        log = p.execute("SELECT * FROM payments WHERE account_id=? ORDER BY id DESC LIMIT 50", (aid,)).fetchall()
+    finally:
+        p.close()
+    return admin_render(request, "a_account.html", acc=acc, log=log)
+
+
+@app.post("/admin/a/{aid}/edit")
+def admin_account_edit(aid: int, _=Depends(require_admin), name: str = Form(...), phone: str = Form(""), subject: str = Form(""),
+                       note: str = Form(""), max_students: str = Form("0"), max_subjects: str = Form("0")):
+    acc = admin_acc(aid)
+    name = " ".join(name.split())[:120]
+    if not name:
+        return back(f"/admin/a/{aid}", "Ism bo'sh bo'lmasin")
+    p = pconn()
+    try:
+        p.execute("UPDATE accounts SET name=?, phone=?, subject=?, note=?, max_students=?, max_subjects=? WHERE id=?",
+                  (name, phone.strip()[:40], " ".join(subject.split())[:120], note.strip()[:500],
+                   admin_int(max_students), admin_int(max_subjects, 0, 100), aid))
+        log_action(p, aid, "Ma'lumot/chegara o'zgardi", f"o'quvchi {admin_int(max_students) or '∞'}, fan {admin_int(max_subjects, 0, 100) or '∞'}")
+    finally:
+        p.close()
+    for k, _t in acc["subjects"]:  # ustozning paneldagi ismi ham
+        c = pooled(k)
+        try:
+            c.execute("UPDATE users SET name=? WHERE role='teacher'", (name,))
+        finally:
+            unpool(c)
+    drop_account(acc["keys"])
+    return back(f"/admin/a/{aid}", "Saqlandi")
+
+
+@app.post("/admin/a/{aid}/extend")
+def admin_account_extend(aid: int, _=Depends(require_admin), months: str = Form("0"), until: str = Form(""),
+                         unlimited: str = Form(""), note: str = Form("")):
+    acc, now = admin_acc(aid), int(time.time())
+    if unlimited:
+        exp, what = 0, "Muddatsiz qilindi"
+    elif until:
+        try:
+            exp = int(datetime.strptime(until, "%Y-%m-%d").replace(hour=23, minute=59, tzinfo=TZ).timestamp())
+        except ValueError:
+            return back(f"/admin/a/{aid}", "Sana noto'g'ri")
+        what = f"Muddat: {fmt_ts(exp, '%d.%m.%Y')} gacha"
+    else:
+        m = admin_int(months, 0, 36)
+        if not m:
+            return back(f"/admin/a/{aid}", "Necha oy uzaytirishni tanlang")
+        exp = max(now, acc["expires_at"] or now) + m * 30 * DAY
+        what = f"+{m} oy ({fmt_ts(exp, '%d.%m.%Y')} gacha)"
+    p = pconn()
+    try:
+        p.execute("UPDATE accounts SET expires_at=? WHERE id=?", (exp, aid))
+        log_action(p, aid, what, note.strip())
+    finally:
+        p.close()
+    drop_account(acc["keys"])
+    return back(f"/admin/a/{aid}", what)
+
+
+@app.post("/admin/a/{aid}/block")
+def admin_account_block(aid: int, _=Depends(require_admin)):
+    acc = admin_acc(aid)
+    b = 0 if acc["blocked"] else 1
+    p = pconn()
+    try:
+        p.execute("UPDATE accounts SET blocked=? WHERE id=?", (b, aid))
+        log_action(p, aid, "Bloklandi" if b else "Blokdan chiqarildi")
+    finally:
+        p.close()
+    drop_account(acc["keys"])
+    return back(f"/admin/a/{aid}", "Bloklandi" if b else "Blokdan chiqarildi")
+
+
+@app.post("/admin/a/{aid}/password")
+def admin_account_password(aid: int, request: Request, _=Depends(require_admin)):
+    acc = admin_acc(aid)
+    pw, salt = gen_teacher_pw(acc["name"]), secrets.token_hex(16)
+    h = hash_pw(pw, salt)
+    for k, _t in acc["subjects"]:  # bog'langan fanlardagi nusxasi ham (bir parol bilan hammasiga kiradi)
+        c = pooled(k)
+        try:
+            ids = [r[0] for r in c.execute("SELECT id FROM users WHERE role='teacher'")]
+            c.execute("UPDATE users SET salt=?, pw_hash=?, pw_plain=NULL WHERE role='teacher'", (salt, h))
+            c.executemany("DELETE FROM sessions WHERE user_id=?", [(i,) for i in ids])
+        finally:
+            unpool(c)
+    p = pconn()
+    try:
+        log_action(p, aid, "Ustoz paroli yangilandi")
+    finally:
+        p.close()
+    return admin_render(request, "a_created.html", res={"id": aid, "login": acc["login"], "pw": pw}, acc=admin_acc(aid),
+                        title="Yangi parol")
 
 
 init_db()

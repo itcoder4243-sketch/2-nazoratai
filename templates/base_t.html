@@ -1,14 +1,15 @@
 {% from "icons.html" import ic %}<!doctype html>
 <html lang="uz"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Ustoz paneli · Nazorat</title>
+<title>{% block title %}Ustoz paneli{% endblock %} · Nazorat</title>
 <link rel="stylesheet" href="/static/style.css?v=9">
-<link rel="stylesheet" href="/static/teacher.css?v=16"></head>
+<link rel="stylesheet" href="/static/teacher.css?v=17"></head>
 <body class="t">
 <div class="shell">
 <aside class="side" id="side" aria-label="Asosiy menyu">
-  <div class="brand"><span class="logo">{{ ic('logo') }}</span><div><b>Nazorat</b><small>Ustoz paneli</small></div></div>
+  <div class="brand"><span class="logo">{{ ic('logo') }}</span><div><b>Nazorat</b><small>{% block brand %}Ustoz paneli{% endblock %}</small></div></div>
   {% set p = request.url.path %}
+  {% block sidenav %}
   {% if exams %}<div class="exams" role="group" aria-label="Nazorat ishlari">
     {% for key, name, cur in exams %}<form method="post" action="/t/go" data-c-done="1"><input type="hidden" name="t" value="{{ key }}">
     <button type="submit" class="{{ 'on' if cur }}"{% if cur %} aria-current="true" disabled{% endif %}>{{ name }}</button></form>{% endfor %}
@@ -21,9 +22,11 @@
     <a href="/t/students" class="{{ 'on' if p.startswith('/t/students') }}">{{ ic('users') }}<span>Talabalar</span></a>
     <a href="/t/settings" class="{{ 'on' if p.startswith('/t/settings') }}">{{ ic('settings') }}<span>Sozlamalar</span></a>
   </nav>
-  <div class="me"><div class="av">{{ user.name[:1] }}</div><div><b>{{ user.name }}</b><small>Administrator</small></div>
+  {% if sub and sub.id and sub.expires_at %}<a class="subpill {{ 'warn' if sub.days_left is not none and sub.days_left <= 5 }}" href="/t/obuna">Obuna: {{ sub.days_left }} kun qoldi</a>{% endif %}
+  <div class="me"><div class="av">{{ user.name[:1] }}</div><div><b>{{ user.name }}</b><small>Ustoz</small></div>
     <form method="post" action="/logout" class="lo" data-c-title="Tizimdan chiqish" data-c-ok="Ustoz panelidan chiqasiz|Qayta kirish uchun login va parol kerak bo'ladi"
       data-c-bad="Saqlanmagan baholar va o'zgarishlar yo'qoladi"><button type="submit" title="Chiqish" aria-label="Chiqish">{{ ic('logout') }}</button></form></div>
+  {% endblock %}
 </aside>
 <div class="scrim" id="scrim" hidden></div>
 <button type="button" class="navbtn" id="navbtn" aria-label="Menyuni ochish" aria-controls="side" aria-expanded="false">

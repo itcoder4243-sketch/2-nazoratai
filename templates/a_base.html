@@ -1,0 +1,12 @@
+{% extends "base_t.html" %}
+{% block title %}Super admin{% endblock %}
+{% block brand %}Super admin{% endblock %}
+{% block sidenav %}
+{% set p = request.url.path %}
+<nav>
+  <a href="/admin" class="{{ 'on' if p == '/admin' or p.startswith('/admin/a/') }}">{{ ic('users') }}<span>Ustozlar</span></a>
+  <a href="/admin/new" class="{{ 'on' if p == '/admin/new' }}">{{ ic('pen') }}<span>Yangi ustoz</span></a>
+</nav>
+<div class="me"><div class="av">S</div><div><b>{{ admin_login }}</b><small>Super admin</small></div>
+  <form method="post" action="/admin/logout" class="lo" data-c-done="1"><button type="submit" title="Chiqish" aria-label="Chiqish">{{ ic('logout') }}</button></form></div>
+{% endblock %}

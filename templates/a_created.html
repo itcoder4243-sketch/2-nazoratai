@@ -1,0 +1,15 @@
+{% extends "a_base.html" %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>{{ title }}</h1><p class="mut">{{ acc.name }}{% if acc.subject %} · {{ acc.subject }}{% endif %}</p></div>
+  <a class="btn sec" href="/admin/a/{{ acc.id }}">Ustoz sahifasi</a></div>
+<section class="card sec">
+<p class="err"><b>Parol faqat hozir ko'rinadi.</b> Nusxalab ustozga yuboring. Keyin faqat yangi parol yaratish mumkin.</p>
+<pre class="creds" id="creds">Sayt: {{ site }}
+Login: {{ res.login }}
+Parol: {{ res.pw }}</pre>
+<p><button type="button" class="ok" onclick="navigator.clipboard.writeText(document.getElementById('creds').textContent).then(()=>{this.textContent='✓ Nusxalandi'})">Nusxalash</button></p>
+</section>
+</main>
+<style>.creds{font-size:18px;line-height:1.7;padding:16px 18px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid var(--bd);white-space:pre-wrap;user-select:all}</style>
+{% endblock %}

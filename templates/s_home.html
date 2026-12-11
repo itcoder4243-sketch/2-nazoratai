@@ -12,7 +12,9 @@
 <li>Javoblar avtomatik saqlanadi. Vaqt tugaganda ish o'zi yuboriladi.</li>
 </ul>
 {% if user.carry %}<p class="err">Bu qayta topshirish: yakuniy natijangizdan <b>{{ user.carry|num }} ball</b> chegiriladi.</p>{% endif %}
-{% if user.reopen %}
+{% if win.state == 'off' %}
+<p class="err"><b>Nazorat ishi hozircha yopiq.</b> Savollar bo'lsa, ustozingizga murojaat qiling.</p>
+{% elif user.reopen %}
 <p class="ok-msg">Ustoz sizga nazorat ishini qayta berdi. «Boshlash» ni bosganingizdan keyin {{ minutes }} daqiqa vaqt sanaladi.</p>
 <form method="post" action="/s/start"><button class="ok">Boshlash</button></form>
 {% elif win.state == 'stopped' %}
