@@ -1,0 +1,28 @@
+{% extends "base_t.html" %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>Yuklash natijasi</h1>
+  <p class="mut">{{ added|length }} ta qo'shildi{% if errs %}, {{ errs|length }} ta qator qo'shilmadi{% endif %}{% if left %}, {{ left }} ta qatorga navbat yetmadi{% endif %}</p></div>
+  <div class="acts"><a class="btn sec" href="/t/students">← Talabalar</a></div></div>
+
+{% if errs %}
+<section class="card sec" style="margin-bottom:18px">
+<div class="bar"><h2 class="err">Qo'shilmagan qatorlar</h2></div>
+<div class="tbl"><table><tr><th>Qator</th><th>F.I.Sh.</th><th>Sabab</th></tr>
+{% for line, name, e in errs %}<tr><td>{{ line }}</td><td>{{ name }}</td><td class="err">{{ e }}</td></tr>{% endfor %}</table></div>
+{% if left %}<p class="err">Obuna chegarasi tugadi: qolgan {{ left }} ta qator qo'shilmadi. Chegarani oshirish uchun administratorga murojaat qiling.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if added %}
+<section class="card sec">
+<div class="bar"><h2>Qo'shilgan o'quvchilar</h2>
+  <div class="acts">{% for g in groups %}<a class="btn sec sm" href="/t/students.xlsx?grp={{ g|urlencode }}">{{ g }}-guruh (Excel)</a>
+  <a class="btn sec sm" href="/t/cards?grp={{ g|urlencode }}" target="_blank" rel="noopener">{{ g }}-guruh kartochkalari</a>{% endfor %}
+  {% if not groups %}<a class="btn sec sm" href="/t/students.xlsx">Login-parollar (Excel)</a>{% endif %}</div></div>
+<div class="tbl"><table><tr><th>№</th><th>F.I.Sh.</th><th>Guruh</th><th>Login</th><th>Parol</th></tr>
+{% for a in added %}<tr><td>{{ loop.index }}</td><td>{{ a.name }}</td><td>{{ a.grp }}</td><td><code>{{ a.login }}</code></td><td><code>{{ a.pw }}</code></td></tr>{% endfor %}
+</table></div></section>
+{% endif %}
+</main>
+{% endblock %}

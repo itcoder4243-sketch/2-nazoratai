@@ -20,6 +20,7 @@
     <a href="/t/results" class="{{ 'on' if p.startswith('/t/results') }}">{{ ic('list') }}<span>Natijalar</span></a>
     <a href="/t/questions" class="{{ 'on' if p.startswith('/t/questions') }}">{{ ic('book') }}<span>Savollar</span></a>
     <a href="/t/students" class="{{ 'on' if p.startswith('/t/students') }}">{{ ic('users') }}<span>Talabalar</span></a>
+    <a href="/t/subjects" class="{{ 'on' if p.startswith('/t/subjects') }}">{{ ic('layers') }}<span>Fanlar</span></a>
     <a href="/t/settings" class="{{ 'on' if p.startswith('/t/settings') }}">{{ ic('settings') }}<span>Sozlamalar</span></a>
   </nav>
   {% if sub and sub.id and sub.expires_at %}<a class="subpill {{ 'warn' if sub.days_left is not none and sub.days_left <= 5 }}" href="/t/obuna">Obuna: {{ sub.days_left }} kun qoldi</a>{% endif %}

@@ -1,0 +1,34 @@
+{% extends "base_t.html" %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>Fanlar</h1>
+  <p class="mut">Har fanning savollari, sozlamalari va natijalari alohida. Siz bitta login bilan hammasiga kirasiz,
+  o'quvchilar esa kirganda o'z fanlari ro'yxatini ko'radi.</p></div>
+  <span class="tag">{{ subs|length }}{% if acc.max_subjects %} / {{ acc.max_subjects }}{% endif %} fan</span></div>
+
+<div class="tbl card" style="margin-bottom:18px"><table>
+<tr><th>Fan</th><th>O'quvchilar</th><th>Savollar</th><th>Topshirgan</th><th>Guruhlar</th><th></th></tr>
+{% for s in subs %}<tr>
+<td><b>{{ s.title }}</b>{% if s.cur %} <span class="tag g">hozir shu yerdasiz</span>{% endif %}</td>
+<td>{{ s.students }}</td><td>{{ s.questions }}</td><td>{{ s.done }}</td>
+<td>{{ s.groups|join(', ') or '—' }}</td>
+<td>{% if not s.cur %}<form method="post" action="/t/go" data-c-done="1"><input type="hidden" name="t" value="{{ s.key }}"><button class="sec sm">O'tish</button></form>{% endif %}</td>
+</tr>{% endfor %}
+</table></div>
+
+<section class="card sec">
+<div class="bar"><h2>Yangi fan qo'shish</h2></div>
+{% if can_add %}
+<form method="post" action="/t/subjects/add" data-c-title="Yangi fan" data-c-ok="Yangi fan: {title}|Alohida savollar, sozlamalar va natijalar|Belgilangan guruhlar o'sha login-parol bilan qo'shiladi">
+<div class="row tight"><div style="grid-column:span 2"><label>Fan nomi</label><input name="title" required maxlength="120" placeholder="masalan: Fizika, 2-chorak nazorati"></div></div>
+{% if groups %}<label>Shu fandagi qaysi guruhlar yangi fanga ham qo'shilsin? (keyin ham qo'shsa bo'ladi)</label>
+<div class="acts" style="margin:6px 0 12px">{% for g in groups %}<label class="chk"><input type="checkbox" name="groups" value="{{ g }}"> {{ g }}-guruh</label>{% endfor %}</div>{% endif %}
+<button class="ok">Fan qo'shish</button>
+</form>
+{% else %}
+<p class="err">Obunangiz bo'yicha ko'pi bilan {{ acc.max_subjects }} ta fan. Ko'proq fan uchun administratorga murojaat qiling.</p>
+{% endif %}
+</section>
+</main>
+<style>.chk{display:inline-flex;gap:6px;align-items:center;padding:7px 12px;border-radius:10px;border:1px solid var(--bd);cursor:pointer}.chk input{width:auto;margin:0}</style>
+{% endblock %}

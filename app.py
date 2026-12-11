@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
-from fastapi import Body, Depends, FastAPI, Form, Request
+from fastapi import Body, Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -264,8 +264,16 @@ def init_db():
     threading.Thread(target=backup_loop, daemon=True).start()
 
 
-def add_tenant(key, teacher_login, teacher_pw, teacher_name="Ustoz"):
-    """Yangi ustoz uchun alohida baza (t_<key>.db). Fayl to'liq tayyor bo'lgach o'z nomini oladi:
+def new_key():
+    refresh_tenants(force=True)
+    key = "u" + secrets.token_hex(4)
+    while key in TENANTS or (Path(DB_PATH).parent / f"t_{key}.db").exists():
+        key = "u" + secrets.token_hex(4)
+    return key
+
+
+def build_tenant(key, fill):
+    """Yangi baza (t_<key>.db): `fill(conn)` to'ldiradi. Fayl to'liq tayyor bo'lgach o'z nomini oladi:
     boshqa worker'lar uni yarim tayyor holda ko'rmaydi."""
     refresh_tenants(force=True)
     assert re.fullmatch(r"[a-z0-9]{2,30}", key) and key not in TENANTS
@@ -277,9 +285,11 @@ def add_tenant(key, teacher_login, teacher_pw, teacher_name="Ustoz"):
     try:
         migrate(key)
         conn = connect(key)
-        add_user(conn, "teacher", teacher_name, teacher_login, teacher_pw, keep_plain=False)
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        conn.close()
+        try:
+            fill(conn)
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            conn.close()
         os.replace(tmp, final)
     except Exception:
         TENANTS.pop(key, None)
@@ -287,6 +297,11 @@ def add_tenant(key, teacher_login, teacher_pw, teacher_name="Ustoz"):
             f.unlink(missing_ok=True)
         raise
     TENANTS[key] = str(final)
+
+
+def add_tenant(key, teacher_login, teacher_pw, teacher_name="Ustoz"):
+    """Yangi ustoz uchun alohida baza."""
+    build_tenant(key, lambda c: add_user(c, "teacher", teacher_name, teacher_login, teacher_pw, keep_plain=False))
 
 
 def add_linked_tenant(key, grp, title, src=""):
@@ -675,7 +690,7 @@ async def _sub_redir(request, exc):
 
 
 # obuna tugagan yoki bloklangan ustoz faqat shu sahifalarni ochadi: holat va o'z ma'lumotini yuklab olish
-SUB_FREE = {"/t/obuna", "/t/export.xlsx", "/t/export.csv", "/t/students.csv"}
+SUB_FREE = {"/t/obuna", "/t/export.xlsx", "/t/export.csv", "/t/students.csv", "/t/students.xlsx", "/t/cards"}
 
 
 def require(role):
@@ -1466,7 +1481,10 @@ def teacher_students(request: Request, u=Depends(require("teacher")), conn=Depen
         "WHERE u.role='student' ORDER BY u.grp, u.name").fetchall()
     st = [dict(s, state=state_of(s)) for s in st]
     groups = sorted({s["grp"] for s in st if s["grp"]})
-    return render(request, "t_students.html", user=u, st=st, groups=groups)
+    acc = account(conn.tenant)
+    others = [subject_stats(k) for k, _ in linked(conn, u) if k != conn.tenant]
+    return render(request, "t_students.html", user=u, st=st, groups=groups, acc=acc, others=others,
+                  used=students_used(acc["keys"]) if acc["max_students"] else len(st))
 
 
 @app.post("/t/students/one")
@@ -1558,6 +1576,278 @@ def teacher_students_csv(grp: str = "", u=Depends(require("teacher")), conn=Depe
         w.writerow([r["grp"] or "", r["name"], r["login"], reveal_pw(r["pw_plain"]) or ""])
     return Response("﻿" + out.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f"attachment; filename=login_parollar{('_' + slug(grp)) if grp else ''}.csv"})
+
+
+# ---- o'quvchilarni Excel shablon bilan yuklash, login-parollarni chiqarish ----
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+TEMPLATE_EXAMPLE = "NAMUNA: KARIMOVA NILUFAR IXTIYOR QIZI"  # shablondagi namuna qatori: yuklashda o'tkazib yuboriladi
+MAX_IMPORT = 2000
+
+
+def site_url(request):
+    canon = os.environ.get("CANONICAL_HOST")
+    return f"https://{canon}" if canon else str(request.base_url).rstrip("/")
+
+
+def xlsx_response(wb, fname):
+    buf = io.BytesIO()
+    wb.save(buf)
+    return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": f"attachment; filename={fname}"})
+
+
+def xl_head(ws, row, values, widths=None):
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    thin = Side(style="thin", color="999999")
+    for i, v in enumerate(values, 1):
+        c = ws.cell(row=row, column=i, value=v)
+        c.font, c.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="4F46E5")
+        c.border, c.alignment = Border(left=thin, right=thin, top=thin, bottom=thin), Alignment(horizontal="center", vertical="center")
+    for i, w in enumerate(widths or [], 1):
+        ws.column_dimensions[chr(64 + i)].width = w
+
+
+@app.get("/t/template.xlsx")
+def teacher_students_template(u=Depends(require("teacher"))):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "O'quvchilar"
+    xl_head(ws, 1, ["F.I.Sh.", "Guruh", "Login (ixtiyoriy)", "Parol (ixtiyoriy)"], [46, 12, 24, 20])
+    ws.append([TEMPLATE_EXAMPLE, "9A", "", ""])
+    for c in ws[2]:
+        c.font = Font(italic=True, color="888888")
+    ws.freeze_panes = "A2"
+    wi = wb.create_sheet("Yo'riqnoma")
+    wi.column_dimensions["A"].width = 100
+    for line in ["Qanday to'ldiriladi", "",
+                 "1. «O'quvchilar» varag'ida har qatorga bitta o'quvchi yozing: F.I.Sh. va guruh.",
+                 "2. Login va parol ustunlarini bo'sh qoldiring: platforma har o'quvchiga oddiy, takrorlanmaydigan login va parol yaratadi.",
+                 "3. O'zingiz login yoki parol bermoqchi bo'lsangiz, ustunga yozing (login: lotin harf, raqam, nuqta).",
+                 "4. «NAMUNA:» bilan boshlanadigan qatorni o'chirish shart emas: u yuklanmaydi.",
+                 f"5. Bir faylda ko'pi bilan {MAX_IMPORT} ta o'quvchi. Obunangizdagi chegaradan ortig'i qo'shilmaydi.",
+                 "6. Faylni saqlab, «Talabalar» sahifasidagi «Excel orqali yuklash» bo'limidan yuklang.",
+                 "7. Yuklagandan keyin «Login-parollar (Excel)» yoki «Kartochkalar» orqali chop etib, o'quvchilarga tarqating."]:
+        wi.append([line])
+    wi["A1"].font = Font(bold=True, size=14)
+    return xlsx_response(wb, "oquvchilar_shablon.xlsx")
+
+
+def _cell(v):
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)  # Excel parolni (123456) songa aylantirgan bo'lishi mumkin
+    return " ".join(str(v).split())
+
+
+def read_table(data, filename):
+    """Excel (.xlsx) yoki CSV fayldan qatorlar. Buzilgan yoki haddan katta fayl uchun ValueError."""
+    if filename.lower().endswith(".xlsx") or data[:2] == b"PK":
+        import zipfile
+        try:
+            z = zipfile.ZipFile(io.BytesIO(data))
+            if sum(i.file_size for i in z.infolist()) > 40 * 1024 * 1024:  # siqilgan "bomba" fayllar
+                raise ValueError("Fayl juda katta")
+        except zipfile.BadZipFile:
+            raise ValueError("Excel fayli buzilgan yoki .xlsx emas")
+        from openpyxl import load_workbook
+        try:
+            wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        except Exception:
+            raise ValueError("Excel fayli o'qilmadi. Shablonni yuklab olib, o'shanga yozing")
+        rows = []
+        try:
+            for r in wb.worksheets[0].iter_rows(values_only=True):
+                rows.append([_cell(v) for v in r[:6]])
+                if len(rows) > MAX_IMPORT + 2:
+                    break
+        finally:
+            wb.close()
+        return rows
+    if filename.lower().endswith(".xls"):
+        raise ValueError("Eski .xls formati qo'llanmaydi: Excel'da «Saqlash → .xlsx» qiling yoki shablondan foydalaning")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1251", errors="replace")
+    first = text.split("\n", 1)[0]
+    delim = max(";,\t", key=first.count)
+    return [[_cell(c) for c in r[:6]] for r in csv.reader(io.StringIO(text), delimiter=delim)][:MAX_IMPORT + 3]
+
+
+@app.post("/t/students/import")
+def teacher_students_import(request: Request, u=Depends(require("teacher")), conn=Depends(get_db), file: UploadFile = File(...)):
+    data = file.file.read(2 * 1024 * 1024 + 1)
+    try:
+        if not data:
+            raise ValueError("Fayl bo'sh")
+        rows = read_table(data, file.filename or "")
+    except ValueError as e:
+        return back("/t/students", str(e))
+    if rows and re.search(r"f\.?\s*i\.?\s*sh|ism|familiya|name", (rows[0][0] if rows[0] else "").lower()):
+        rows = rows[1:]  # sarlavha qatori
+    rows = [(i, r) for i, r in enumerate(rows, 2) if r and r[0] and not r[0].upper().startswith("NAMUNA")]
+    if len(rows) > MAX_IMPORT:
+        return back("/t/students", f"Bir faylda ko'pi bilan {MAX_IMPORT} ta o'quvchi bo'lsin")
+    added, errs, left = [], [], 0
+    for n, (line, r) in enumerate(rows):
+        r = r + [""] * 4
+        lg, err = create_student(conn, r[0], r[1], r[2], r[3])
+        if err and err.startswith("Obuna chegarasi"):
+            errs.append((line, r[0], err))
+            left = len(rows) - n - 1
+            break
+        if err:
+            errs.append((line, r[0], err))
+            continue
+        pw = reveal_pw(conn.execute("SELECT pw_plain FROM users WHERE login=?", (lg,)).fetchone()[0])
+        added.append({"name": " ".join(r[0].split()), "grp": r[1], "login": lg, "pw": pw})
+    groups = sorted({a["grp"] for a in added if a["grp"]})
+    return render(request, "t_import.html", user=u, added=added, errs=errs, left=left, groups=groups, kind="students")
+
+
+def my_subjects(conn, u):
+    """Ustozning fanlari [(baza, nomi)]: joriy baza va bog'langanlar (bir login va parol bilan)."""
+    return [(k, exam_title(k)) for k, _ in linked(conn, u)]
+
+
+@app.post("/t/students/copy")
+def teacher_students_copy(u=Depends(require("teacher")), conn=Depends(get_db), src: str = Form(...), grp: str = Form("")):
+    """Boshqa fandagi guruhni shu fanga qo'shish: o'quvchilar o'sha login va parol bilan, Testlar oynasida ikkala fan ko'rinadi."""
+    subs = dict(my_subjects(conn, u))
+    if src not in subs or src == conn.tenant:
+        return back("/t/students", "Fan topilmadi")
+    c = pooled(src)
+    try:
+        rows = c.execute("SELECT * FROM users WHERE role='student'" + (" AND grp=?" if grp else "") + " ORDER BY id",
+                         (grp,) if grp else ()).fetchall()
+    finally:
+        unpool(c)
+    have = {r[0] for r in conn.execute("SELECT login FROM users")}
+    n = 0
+    conn.execute("BEGIN")
+    for r in rows:
+        if r["login"] in have:
+            continue
+        conn.execute("INSERT INTO users(role,name,login,salt,pw_hash,pw_plain,grp) VALUES('student',?,?,?,?,?,?)",
+                     (r["name"], r["login"], r["salt"], r["pw_hash"], r["pw_plain"], r["grp"]))
+        n += 1
+    conn.execute("COMMIT")
+    return back("/t/students", f"«{subs[src]}» fanidan {n} ta o'quvchi qo'shildi" + (f" ({grp}-guruh)" if grp else "")
+                + (f", {len(rows) - n} tasi oldindan bor edi" if len(rows) - n else ""))
+
+
+def students_by_group(conn, grp=""):
+    rows = conn.execute("SELECT grp, name, login, pw_plain FROM users WHERE role='student'" + (" AND grp=?" if grp else "")
+                        + " ORDER BY grp, name", (grp,) if grp else ()).fetchall()
+    out = {}
+    for r in rows:
+        out.setdefault(r["grp"] or "", []).append({"name": r["name"], "grp": r["grp"] or "", "login": r["login"],
+                                                   "pw": reveal_pw(r["pw_plain"]) or "(ustozdan so'rang)"})
+    return out
+
+
+@app.get("/t/students.xlsx")
+def teacher_students_xlsx(request: Request, grp: str = "", u=Depends(require("teacher")), conn=Depends(get_db)):
+    """Login-parollar: har guruh alohida varaqda, chop etishga tayyor."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Border, Font, Side
+    title, site = setting_s(conn, "exam_title", "Nazorat ishi"), site_url(request)
+    groups = students_by_group(conn, grp)
+    wb = Workbook()
+    wb.remove(wb.active)
+    thin = Side(style="thin", color="999999")
+    for g, st in (groups or {"": []}).items():
+        name = (re.sub(r"[\[\]:*?/\\]", "", f"{g}-guruh" if g else "Guruhsiz"))[:31]
+        ws = wb.create_sheet(name)
+        ws["A1"] = f"{title} — {g + '-guruh' if g else 'guruhsiz'}"
+        ws["A1"].font = Font(bold=True, size=14)
+        ws["A2"] = f"Sayt: {site}    (login va parolni kichik harflarda, bo'sh joysiz yozing)"
+        xl_head(ws, 4, ["№", "F.I.Sh.", "Guruh", "Login", "Parol"], [5, 44, 10, 26, 16])
+        for i, s in enumerate(st, 1):
+            for j, v in enumerate([i, s["name"], s["grp"], s["login"], s["pw"]], 1):
+                c = ws.cell(row=4 + i, column=j, value=v)
+                c.border = Border(left=thin, right=thin, top=thin, bottom=thin)
+                if j >= 4:
+                    c.font = Font(name="Consolas", bold=True, size=12)
+        ws.freeze_panes, ws.print_title_rows = "A5", "4:4"
+        ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+    return xlsx_response(wb, f"login_parollar{('_' + slug(grp)) if grp else ''}.xlsx")
+
+
+@app.get("/t/cards")
+def teacher_students_cards(request: Request, grp: str = "", u=Depends(require("teacher")), conn=Depends(get_db)):
+    """Kesib tarqatiladigan kartochkalar (har o'quvchiga bittadan)."""
+    groups = students_by_group(conn, grp)
+    return render(request, "t_cards.html", groups=groups, title=setting_s(conn, "exam_title", "Nazorat ishi"), site=site_url(request))
+
+
+# ---- fanlar: har fan alohida baza, ustoz bir login bilan hammasiga kiradi ----
+def subject_stats(k):
+    c = pooled(k)
+    try:
+        q = lambda s: c.execute(s).fetchone()[0]
+        return {"key": k, "title": setting_s(c, "exam_title", "Nazorat ishi"),
+                "students": q("SELECT COUNT(*) FROM users WHERE role='student'"), "questions": q("SELECT COUNT(*) FROM questions"),
+                "done": q("SELECT COUNT(*) FROM attempts WHERE submitted_at IS NOT NULL"),
+                "groups": [r[0] for r in c.execute("SELECT DISTINCT grp FROM users WHERE role='student' AND grp IS NOT NULL ORDER BY grp")]}
+    finally:
+        unpool(c)
+
+
+def add_subject(src, teacher, title, groups=()):
+    """Ustozning yangi fani: alohida baza; ustoz o'sha login va parol bilan, tanlangan guruhlar nusxasi bilan."""
+    key = new_key()
+    groups = [g for g in groups if g]
+
+    def fill(d):
+        d.execute("BEGIN")
+        d.execute("INSERT INTO users(role,name,login,salt,pw_hash,pw_plain) VALUES('teacher',?,?,?,?,NULL)",
+                  (teacher["name"], teacher["login"], teacher["salt"], teacher["pw_hash"]))
+        if groups:
+            for r in src.execute(f"SELECT * FROM users WHERE role='student' AND grp IN ({','.join('?' * len(groups))}) ORDER BY id", groups):
+                d.execute("INSERT INTO users(role,name,login,salt,pw_hash,pw_plain,grp) VALUES('student',?,?,?,?,?,?)",
+                          (r["name"], r["login"], r["salt"], r["pw_hash"], r["pw_plain"], r["grp"]))
+        for k in ("duration_min", "max_per_q", "penalty_points", "max_strikes"):  # baholash qoidalari bir xil
+            d.execute("UPDATE settings SET value=? WHERE key=?", (str(setting(src, k)), k))
+        d.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('exam_title',?)", (title,))
+        d.execute("COMMIT")
+    build_tenant(key, fill)
+    acc = account(src.tenant)
+    if acc["id"]:
+        p = pconn()
+        try:
+            p.execute("INSERT INTO tenants(key, account_id) VALUES(?,?)", (key, acc["id"]))
+            log_action(p, acc["id"], "Fan qo'shildi", title)
+        finally:
+            p.close()
+    drop_account()
+    return key
+
+
+@app.get("/t/subjects")
+def teacher_subjects(request: Request, u=Depends(require("teacher")), conn=Depends(get_db)):
+    subs = [dict(subject_stats(k), cur=k == conn.tenant) for k, _ in linked(conn, u)]
+    acc = account(conn.tenant)
+    cur = next(s for s in subs if s["cur"])
+    return render(request, "t_subjects.html", user=u, subs=subs, acc=acc, groups=cur["groups"],
+                  can_add=not acc["max_subjects"] or len(subs) < acc["max_subjects"])
+
+
+@app.post("/t/subjects/add")
+def teacher_subject_add(u=Depends(require("teacher")), conn=Depends(get_db), title: str = Form(...), groups: list[str] = Form([])):
+    title = " ".join(title.split())[:120]
+    if not title:
+        return back("/t/subjects", "Fan nomini yozing")
+    acc, n = account(conn.tenant), len(linked(conn, u))
+    if acc["max_subjects"] and n >= acc["max_subjects"]:
+        return back("/t/subjects", f"Obuna chegarasi: ko'pi bilan {acc['max_subjects']} ta fan. Oshirish uchun administratorga murojaat qiling")
+    if any(t.lower() == title.lower() for _, t in my_subjects(conn, u)):
+        return back("/t/subjects", f"Bu nomli fan bor: {title}")
+    add_subject(conn, u, title, groups)
+    return back("/t/subjects", f"Fan qo'shildi: {title}. Unga o'tish uchun «O'tish» tugmasini bosing")
 
 
 # ---- urinish: tekshirish, qayta topshirish, vaqt ----
@@ -2245,13 +2535,12 @@ def create_account(name, phone, subject, login, max_students, max_subjects, mont
     elif login_taken(login):
         return None, f"Login band: {login}"
     pw = pw or gen_teacher_pw(name)
-    key = "u" + secrets.token_hex(4)
-    while key in TENANTS or (Path(DB_PATH).parent / f"t_{key}.db").exists():
-        key = "u" + secrets.token_hex(4)
-    add_tenant(key, login, pw, name)
-    c = connect(key)
-    c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('exam_title',?)", (subject,))
-    c.close()
+    key = new_key()
+
+    def fill(c):
+        add_user(c, "teacher", name, login, pw, keep_plain=False)
+        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('exam_title',?)", (subject,))
+    build_tenant(key, fill)
     now = int(time.time())
     p = pconn()
     try:

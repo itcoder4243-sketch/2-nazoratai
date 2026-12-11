@@ -1,6 +1,38 @@
 {% extends "base_t.html" %}
 {% block body %}
 <main>
+<div class="phead noprint"><div><h1>Talabalar</h1>
+  <p class="mut">{{ used }}{% if acc.max_students %} / {{ acc.max_students }}{% endif %} o'quvchi{% if acc.max_students %} (obuna chegarasi){% endif %}</p></div>
+  <div class="acts"><a class="btn sec" href="/t/students.xlsx" data-grp-link="/t/students.xlsx">Login-parollar (Excel)</a>
+  <a class="btn sec" href="/t/cards" data-grp-link="/t/cards" target="_blank" rel="noopener">Kartochkalar (chop etish)</a></div></div>
+
+<div class="cols2 noprint" style="margin-bottom:18px">
+<div class="card"{% if not others %} style="grid-column:1/-1"{% endif %}>
+<h2>{{ ic('upload') }} Excel orqali yuklash</h2>
+<p class="mut">1) Shablonni yuklab oling. 2) F.I.Sh. va guruhni yozing (login va parol bo'sh qolsa, avtomatik yaratiladi). 3) Faylni shu yerga yuklang.</p>
+<p><a class="btn sec sm" href="/t/template.xlsx">Shablonni yuklab olish (.xlsx)</a></p>
+<form method="post" action="/t/students/import" enctype="multipart/form-data" data-c-title="Excel'dan yuklash"
+  data-c-ok="Fayldagi o'quvchilar qo'shiladi|Login va parol ko'rsatilmaganlarga avtomatik yaratiladi|Keyingi sahifada login-parollar chiqadi"
+  data-c-bad="Logini band yoki obuna chegarasidan ortiq qatorlar qo'shilmaydi (sababi ko'rsatiladi)">
+<div class="row tight"><div style="grid-column:span 2"><input type="file" name="file" accept=".xlsx,.csv" required></div>
+<div style="align-self:end"><button>Yuklash</button></div></div>
+</form></div>
+{% if others %}
+<div class="card">
+<h2>{{ ic('layers') }} Boshqa fandan olish</h2>
+<p class="mut">Boshqa fandagi guruhni shu fanga qo'shish. O'quvchilar o'sha login va parol bilan kiradi va ikkala fanni ham ko'radi.</p>
+<form method="post" action="/t/students/copy" data-c-title="Boshqa fandan olish" data-c-ok="Tanlangan guruh o'quvchilari shu fanga qo'shiladi|Login va parollari o'zgarmaydi">
+<div class="row tight">
+<div><label>Fan va guruh</label><select name="pick" required onchange="const [s,g]=this.value.split('|');this.form.src.value=s;this.form.grp.value=g">
+  <option value="">Tanlang</option>
+  {% for o in others %}<option value="{{ o.key }}|">{{ o.title }}: barcha ({{ o.students }})</option>
+  {% for g in o.groups %}<option value="{{ o.key }}|{{ g }}">{{ o.title }}: {{ g }}-guruh</option>{% endfor %}{% endfor %}</select></div>
+<input type="hidden" name="src"><input type="hidden" name="grp">
+<div style="align-self:end"><button>Qo'shish</button></div></div>
+</form></div>
+{% endif %}
+</div>
+
 <div class="card noprint" style="margin-bottom:18px">
 <h2>Bitta talaba qo'shish</h2>
 <form method="post" action="/t/students/one" data-c-title="Talaba qo'shish"
@@ -29,7 +61,8 @@
 
 <div class="card" style="margin-bottom:18px">
 <div class="bar"><h2>Ro'yxat ({{ st|length }})</h2>
-<div class="acts noprint"><a class="btn sec sm" data-grp-link="/t/students.csv" href="/t/students.csv">Login-parollar (CSV)</a>
+<div class="acts noprint"><a class="btn sec sm" data-grp-link="/t/students.xlsx" href="/t/students.xlsx">Excel</a>
+<a class="btn sec sm" data-grp-link="/t/students.csv" href="/t/students.csv">CSV</a>
 <button class="sec sm" onclick="window.print()">Chop etish</button></div></div>
 <div class="filters" data-filter="#stl">
   <input data-f="q" type="search" placeholder="Ism yoki login bo'yicha qidirish...">
