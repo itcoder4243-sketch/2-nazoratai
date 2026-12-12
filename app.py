@@ -7,6 +7,7 @@ import base64
 import csv
 import hashlib
 import hmac
+import ipaddress
 import io
 import json
 import os
@@ -931,9 +932,27 @@ FAIL_PER_LOGIN = 8    # bitta IP dan bitta loginga: shundan keyin shu IP uchun 5
 FAIL_PER_IP = 100     # bitta IP dan barcha loginlarga (sinf bitta Wi-Fi'da bo'lishi mumkin)
 
 
+# Cloudflare manzillari (https://www.cloudflare.com/ips/): sayt Cloudflare orqali ishlaganda so'rov shulardan keladi
+CF_NETS = [ipaddress.ip_network(n) for n in (
+    "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18",
+    "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+    "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22", "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32",
+    "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32")]
+
+
 def client_ip(request):
-    # Railway edge haqiqiy IP ni o'zi qo'yadi (mijoz yuborgan X-Forwarded-For almashtiriladi)
-    return request.client.host if request.client else "?"
+    # Railway edge haqiqiy IP ni o'zi qo'yadi (mijoz yuborgan X-Forwarded-For almashtiriladi).
+    # Cloudflare orqali kelganda u Cloudflare manzili bo'ladi: haqiqiy IP CF-Connecting-IP sarlavhasida.
+    # Sarlavhaga faqat so'rov haqiqatan Cloudflare'dan kelganda ishoniladi (aks holda uni soxtalashtirish mumkin).
+    ip = request.client.host if request.client else "?"
+    cf = request.headers.get("cf-connecting-ip")
+    if cf:
+        try:
+            if any(ipaddress.ip_address(ip) in n for n in CF_NETS):
+                return ipaddress.ip_address(cf.strip()).compressed
+        except ValueError:
+            pass
+    return ip
 
 
 def login_blocked(conn, ip, key):
