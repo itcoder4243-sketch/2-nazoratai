@@ -39,7 +39,8 @@ Shriftlar va barcha fayllar Platformaning o'z serveridan yuklanadi.</p>
 (qoidalar o'quvchiga imtihon boshlanishidan oldin ko'rsatiladi);</li>
 <li>ustoz akkaunti, obuna muddati va chegaralarini boshqarish;</li>
 <li>xavfsizlik: parolni taxmin qilish, botlar va spam akkauntlarga qarshi himoya.</li></ul>
-<p>Ma'lumotlar reklama uchun ishlatilmaydi va sotilmaydi.</p>
+<p>Shaxsiy ma'lumotlar reklama uchun ishlatilmaydi va sotilmaydi. Shaxsni aniqlab bo'lmaydigan umumlashtirilgan statistika
+(masalan, foydalanuvchilar va topshirilgan ishlar soni) xizmatni rivojlantirish va reklama maqsadida ishlatilishi mumkin.</p>
 
 <h2>3. Cookie fayllar</h2>
 <p>Platforma faqat ishlashi uchun <b>zarur</b> cookie fayllardan foydalanadi: tizimga kirganingizni eslab qolish uchun sessiya cookie'si
@@ -55,7 +56,8 @@ Shuning uchun alohida rozilik banneri ko'rsatilmaydi.</p>
 <h2>5. Qayerda va qancha saqlanadi</h2>
 <p>Ma'lumotlar Platforma joylashgan bulut serverida (Railway xizmati, serverlar AQSh hududida) saqlanadi;
 saytga ulanish HTTPS orqali shifrlanadi.</p>
-<ul><li>ustoz va o'quvchi ma'lumotlari akkaunt faol bo'lgan va obuna muddati tugaganidan keyin ham, ustoz yoki administrator o'chirmaguncha saqlanadi;</li>
+<ul><li>ustoz va o'quvchi ma'lumotlari akkaunt faol bo'lgan davrda saqlanadi; obuna muddati tugaganidan keyin 6 oy ichida tiklanmasa,
+oldindan xabar berilib o'chirilishi mumkin; ustoz o'z o'quvchilari ma'lumotlarini istalgan vaqtda o'zi o'chira oladi;</li>
 <li>muddati tugaganidan keyin 30 kun davomida umuman ishlatilmagan (o'quvchi va savol qo'shilmagan) sinov akkauntlari avtomatik o'chiriladi;</li>
 <li>kunlik avtomatik zaxira nusxalar 14 kungacha, ustoz qo'lda olgan zaxiralar esa oxirgi 10 tasi saqlanadi;</li>
 <li>kirish urinishlari jurnali 1 soatgacha, ro'yxatdan o'tish urinishlari 30 kungacha saqlanadi.</li></ul>
@@ -79,52 +81,92 @@ har bir ustozning ma'lumotlari alohida bazada saqlanadi va muntazam zaxiralanadi
 {% else %}
 <h1>Foydalanish shartlari</h1>
 <p class="mut">Kuchga kirgan sana: {{ updated }}</p>
-<p>Platformadan foydalanib, siz ushbu shartlarga va <a href="/privacy">Maxfiylik siyosati</a>ga rozilik bildirasiz.</p>
+<p>Ushbu shartlar «Nazorat» onlayn nazorat ishi platformasi (keyingi o'rinlarda — Platforma) egasi bilan Platformadan foydalanuvchi
+ustoz, ta'lim muassasasi va o'quvchilar o'rtasidagi munosabatlarni tartibga soladi. Ro'yxatdan o'tish, tizimga kirish yoki Platformadan
+boshqacha foydalanish ushbu shartlarga va <a href="/privacy">Maxfiylik siyosati</a>ga to'liq rozilik bildirishni anglatadi.
+Shartlarga rozi bo'lmasangiz, Platformadan foydalanmang.</p>
 
 <h2>1. Xizmat</h2>
-<p>«Nazorat» — ustozlar uchun onlayn nazorat ishi o'tkazish platformasi: savollar banki (test va yozma), o'quvchilarni qo'shish,
-imtihon o'tkazish, halollik nazorati, baholash va hisobotlar.</p>
+<p>Platforma ustozlar uchun onlayn nazorat ishi o'tkazish vositasi: savollar banki (test va yozma), o'quvchilarni qo'shish,
+imtihon o'tkazish, halollik nazorati, baholash va hisobotlar. Platforma egasi xizmat tarkibi, imkoniyatlari, dizayni va texnik
+yechimlarini o'z ixtiyoriga ko'ra o'zgartirish, yangilash, qisqartirish yoki to'xtatish huquqiga ega.</p>
 
 <h2>2. Akkaunt</h2>
-<ul><li>Ustoz akkauntini administrator yaratadi yoki ustoz saytda o'zi ro'yxatdan o'tadi. Ma'lumotlar to'g'ri kiritilishi kerak.</li>
-<li>Login va parolni boshqalarga bermang; akkauntingizdagi harakatlar uchun o'zingiz javob berasiz.</li>
+<ul><li>Ustoz akkauntini administrator yaratadi yoki ustoz saytda o'zi ro'yxatdan o'tadi. Kiritilgan ma'lumotlar to'g'ri va to'liq bo'lishi shart.</li>
+<li>Login va parol maxfiyligi uchun akkaunt egasi javob beradi. Akkauntdan amalga oshirilgan barcha harakatlar akkaunt egasi tomonidan
+amalga oshirilgan deb hisoblanadi.</li>
+<li>Akkauntni boshqa shaxsga berish, sotish yoki bir akkauntdan bir nechta ustoz foydalanishi taqiqlanadi.</li>
 <li>O'quvchi login-parollari ustoz tomonidan yaratiladi va o'quvchilarga ustoz tarqatadi.</li></ul>
 
-<h2>3. Bepul sinov va obuna</h2>
-<ul><li>O'zi ro'yxatdan o'tgan ustozga bepul sinov muddati beriladi; sinovda o'quvchilar va fanlar soni cheklangan. Bitta telefon raqamiga bitta sinov beriladi.</li>
-<li>Sinovdan keyin foydalanish oylik obuna asosida davom etadi. Obuna narxi va chegaralar bosh sahifada yoki administrator bilan kelishilgan holda belgilanadi.
-To'lov avtomatik yechib olinmaydi: har bir muddat administrator orqali uzaytiriladi.</li>
-<li>Obuna muddati tugasa yoki akkaunt bloklansa, ma'lumotlar saqlanib qoladi, ustoz natijalar va login-parollarni yuklab ola oladi,
-lekin o'quvchilar yangi nazorat ishini boshlay olmaydi.</li>
-<li>To'lovni qaytarish bilan bog'liq masalalar administrator bilan alohida kelishiladi.</li></ul>
+<h2>3. Bepul sinov, obuna va to'lov</h2>
+<ul><li>O'zi ro'yxatdan o'tgan ustozga cheklangan bepul sinov muddati beriladi. Bitta shaxs va bitta telefon raqamiga bitta sinov beriladi.
+Platforma egasi sinov shartlarini istalgan vaqtda o'zgartirishi yoki sinov berishni to'xtatishi mumkin.</li>
+<li>Sinovdan keyin foydalanish pullik obuna asosida davom etadi. Obuna narxi, muddati va chegaralari (o'quvchilar, fanlar soni)
+Platforma egasi tomonidan belgilanadi va bosh sahifada yoki alohida kelishuvda ko'rsatiladi.</li>
+<li>Platforma egasi narx va tariflarni o'zgartirish huquqiga ega. Yangi narx keyingi to'lov davridan boshlab qo'llanadi;
+allaqachon to'langan davrning narxi o'zgarmaydi.</li>
+<li>Obuna to'lov qabul qilingan va muddat administrator tomonidan uzaytirilgan paytdan faollashadi. To'lov avtomatik yechib olinmaydi.</li>
+<li><b>To'langan obuna puli qaytarilmaydi</b>, shu jumladan obuna muddatidan to'liq foydalanilmagan, foydalanish erta to'xtatilgan yoki
+akkaunt ushbu shartlar buzilgani uchun bloklangan hollarda ham. Qonun hujjatlarida qaytarish majburiy bo'lgan hollar bundan mustasno.</li>
+<li>Obuna muddati tugasa, o'quvchilar yangi nazorat ishini boshlay olmaydi; ustoz o'z natijalari va login-parollarni yuklab olishi mumkin.
+Obuna muddati tugaganidan keyin 6 oy ichida tiklanmasa, Platforma egasi oldindan xabar berib akkaunt va uning ma'lumotlarini o'chirish huquqiga ega.</li></ul>
 
-<h2>4. Ustozning majburiyatlari</h2>
-<ul><li>O'quvchilar ma'lumotlarini qonuniy asosda kiritish, voyaga yetmaganlar uchun ota-ona yoki muassasa roziligini ta'minlash;</li>
-<li>o'quvchilarni imtihon qoidalari va nazorat qilinadigan harakatlar bilan oldindan tanishtirish;</li>
-<li>o'zi yuklagan savollar va materiallar uchun javobgar bo'lish: begona mualliflik huquqi bilan himoyalangan materialni ruxsatsiz joylamaslik;</li>
-<li>baho va natijalar bo'yicha yakuniy qarorni o'zi qabul qilish: avtomatik baholash va qoidabuzarlik belgilari ustozga yordam vositasi hisoblanadi.</li></ul>
+<h2>4. Ustoz va muassasaning majburiyatlari</h2>
+<ul><li>O'quvchilar ma'lumotlarini faqat qonuniy asosda kiritish; voyaga yetmaganlar uchun ota-ona yoki qonuniy vakil, zarur bo'lsa muassasa
+roziligini oldindan olish. Bu majburiyat to'liq ustoz va muassasa zimmasida.</li>
+<li>O'quvchilarni imtihon qoidalari va nazorat qilinadigan harakatlar bilan oldindan tanishtirish.</li>
+<li>O'zi yuklagan savollar, materiallar va kiritgan ma'lumotlar uchun to'liq javobgar bo'lish; uchinchi shaxslarning mualliflik va boshqa
+huquqlarini buzmaslik.</li>
+<li>Baho va natijalar bo'yicha yakuniy qarorni o'zi qabul qilish. Avtomatik baholash, o'xshashlik va qoidabuzarlik belgilari faqat yordamchi
+vosita; ular asosida qabul qilingan qarorlar uchun ustoz va muassasa javob beradi.</li>
+<li>Ustoz yoki muassasa o'z kontenti, kiritgan ma'lumotlari yoki ushbu shartlarni buzishi sababli Platforma egasiga nisbatan uchinchi shaxslar
+tomonidan qo'yilgan da'volar va ular bilan bog'liq xarajatlarni (jarima, kompensatsiya, yuridik xarajatlar) qoplash majburiyatini oladi.</li></ul>
 
 <h2>5. O'quvchining majburiyatlari</h2>
 <ul><li>Nazorat ishini mustaqil topshirish, login va parolni boshqalarga bermaslik;</li>
-<li>imtihon vaqtida boshqa oyna yoki ilovaga o'tish, nusxa olish va skrinshot urinishlari qayd etilishi va ustozga ko'rsatilishini bilish.</li></ul>
+<li>imtihon vaqtida boshqa oyna yoki ilovaga o'tish, nusxa olish va skrinshot urinishlari qayd etilishi, ustozga ko'rsatilishi va
+jarima yoki chetlatishga olib kelishi mumkinligini bilish.</li></ul>
 
 <h2>6. Taqiqlanadi</h2>
 <ul><li>Platformani buzishga, boshqa birovning akkauntiga kirishga, xavfsizlik cheklovlarini chetlab o'tishga urinish;</li>
-<li>avtomatlashtirilgan dasturlar (botlar) bilan ro'yxatdan o'tish yoki ortiqcha yuklama berish;</li>
-<li>noqonuniy, haqoratli yoki zararli kontent joylash.</li></ul>
-<p>Bu shartlar buzilsa, akkaunt ogohlantirishsiz bloklanishi mumkin.</p>
+<li>Platformaning kodi, dizayni, matnlari yoki tuzilishini nusxalash, teskari muhandislik qilish, qayta sotish yoki unga o'xshash xizmat yaratish uchun foydalanish;</li>
+<li>avtomatlashtirilgan dasturlar (botlar) bilan ro'yxatdan o'tish, ma'lumot yig'ish yoki ortiqcha yuklama berish;</li>
+<li>noqonuniy, haqoratli, zararli yoki reklama mazmunidagi kontent joylash.</li></ul>
+<p>Ushbu shartlar buzilsa, Platforma egasi akkauntni ogohlantirishsiz cheklash, bloklash yoki o'chirish huquqiga ega; bu holda to'langan pul qaytarilmaydi.</p>
 
-<h2>7. Mualliflik huquqi</h2>
-<p>Ustoz yuklagan savollar ustozning o'ziga tegishli bo'lib qoladi. Platformadagi biror material sizning huquqingizni buzayotgan bo'lsa,
-quyidagi manzilga yozing: material tekshirilib, asosli bo'lsa olib tashlanadi.</p>
+<h2>7. Intellektual mulk</h2>
+<ul><li>Platforma, uning dasturiy kodi, dizayni, nomi, logotipi va matnlari Platforma egasining intellektual mulki hisoblanadi.
+Foydalanuvchiga faqat obuna davomida xizmatdan maqsadiga ko'ra foydalanish uchun cheklangan, boshqaga berib bo'lmaydigan huquq beriladi.</li>
+<li>Ustoz yuklagan savollar ustozga tegishli bo'lib qoladi. Ustoz Platforma egasiga ularni xizmat ko'rsatish maqsadida saqlash, qayta ishlash va
+o'quvchilarga ko'rsatish huquqini beradi.</li>
+<li>Platforma egasi shaxsni aniqlab bo'lmaydigan umumlashtirilgan statistikadan (masalan, foydalanuvchilar va topshirilgan ishlar soni)
+xizmatni rivojlantirish va reklama maqsadida foydalanishi mumkin.</li>
+<li>Platformadagi biror material sizning huquqingizni buzayotgan bo'lsa, quyidagi manzilga yozing: material tekshirilib, asosli bo'lsa olib tashlanadi.</li></ul>
 
-<h2>8. Javobgarlik</h2>
-<p>Platforma «boricha» taqdim etiladi. Uzluksiz ishlashi uchun choralar ko'riladi: muntazam zaxira, monitoring, xavfsizlik cheklovlari.
-Ammo internet, xosting yoki boshqa uchinchi tomon nosozliklari sababli bo'ladigan vaqtinchalik uzilishlar uchun Platforma javobgar emas.
-Imkon qadar tez tiklanadi; kerak bo'lsa ustoz o'quvchiga qayta topshirishga ruxsat bera oladi.</p>
+<h2>8. Kafolat va javobgarlikni cheklash</h2>
+<ul><li>Platforma <b>«boricha»</b> va <b>«mavjud holicha»</b> taqdim etiladi. Platforma egasi xizmatning uzluksiz, xatosiz ishlashi yoki
+foydalanuvchining muayyan maqsadlariga mos kelishi haqida kafolat bermaydi, lekin muntazam zaxira va himoya choralarini qo'llaydi.</li>
+<li>Platforma egasi bilvosita zararlar uchun javobgar emas, jumladan: boy berilgan foyda, imtihon yoki baholash natijalari, ma'lumotlar yo'qolishi,
+obro'ga yetkazilgan zarar, internet, elektr, xosting, domen yoki boshqa uchinchi tomon xizmatlari nosozliklari va hujumlar oqibatlari.</li>
+<li>Har qanday holatda ham Platforma egasining umumiy javobgarligi da'vo sababi yuzaga kelgan oydan oldingi oxirgi 1 oy uchun foydalanuvchi
+haqiqatda to'lagan summadan oshmaydi.</li>
+<li>Uzilish bo'lsa, xizmat imkon qadar tez tiklanadi; ustoz o'quvchiga nazorat ishini qayta topshirishga ruxsat bera oladi.</li></ul>
 
-<h2>9. O'zgarishlar</h2>
-<p>Shartlar o'zgarsa, yangi matn shu sahifada yangi sana bilan e'lon qilinadi. O'zgarishdan keyin foydalanishda davom etish yangi shartlarga rozilik hisoblanadi.</p>
+<h2>9. Fors-major</h2>
+<p>Platforma egasi o'z nazoratidan tashqaridagi holatlar (tabiiy ofat, davlat organlari qarorlari, tarmoq va elektr uzilishlari, xosting yoki
+domen provayderi nosozliklari, kiberhujumlar va boshqalar) sababli majburiyatlarni bajarmaslik uchun javobgar emas.</p>
+
+<h2>10. Shartlarni o'zgartirish</h2>
+<p>Platforma egasi ushbu shartlarni bir tomonlama o'zgartirish huquqiga ega. Yangi matn shu sahifada yangi sana bilan e'lon qilinadi va
+e'lon qilingan kundan kuchga kiradi. O'zgarishdan keyin Platformadan foydalanishda davom etish yangi shartlarga rozilik hisoblanadi.</p>
+
+<h2>11. Nizolarni hal qilish</h2>
+<p>Ushbu shartlar O'zbekiston Respublikasi qonunchiligi bilan tartibga solinadi. Nizolar avvalo muzokara yo'li bilan hal qilinadi:
+yozma murojaatga 15 ish kuni ichida javob beriladi. Kelishuvga erishilmasa, nizo Platforma egasi joylashgan joydagi sudda ko'riladi.</p>
+
+<h2>12. Yakuniy qoidalar</h2>
+<p>Ushbu shartlarning biror bandi haqiqiy emas deb topilsa, qolgan bandlar o'z kuchida qoladi. Ushbu shartlar va Maxfiylik siyosati
+tomonlar o'rtasidagi to'liq kelishuv hisoblanadi; alohida yozma kelishuv bo'lsa, o'sha kelishuv ustun turadi.</p>
 {% endif %}
 
 <h2>Bog'lanish</h2>
