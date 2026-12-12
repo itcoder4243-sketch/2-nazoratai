@@ -3,9 +3,10 @@
 {% from "icons.html" import ic %}
 <main>
 <div class="phead">
-  <div><h1>Dashboard</h1><p class="mut">{{ cfg.exam_title or 'Nazorat ishi' }} · yangilandi {{ now_s }}</p></div>
+  <div><h1>Dashboard</h1><p class="mut">{{ cfg.exam_title or 'Nazorat ishi' }} · yangilandi {{ now_s }}</p>
+  <div class="chips"><a href="/t/students">{{ ic('users') }} {{ stats.students }} talaba</a><a href="/t/questions">{{ ic('book') }} {{ qbank }} savol</a><a href="/t/results">{{ ic('layers') }} {{ groups|length }} guruh</a><span>{{ cfg.q_count }} savol · {{ cfg.duration_min }} daq</span></div></div>
   <div class="acts"><label class="chk" style="margin:0"><input type="checkbox" id="auto"> Avto yangilash (30 s)</label>
-    <a class="btn sec sm" href="/t">Yangilash</a> <a class="btn sm" href="/t/export.xlsx">Excel hisobot</a></div>
+    <a class="btn sec sm" href="/t">Yangilash</a> <a class="btn sm" href="/t/export.xlsx">Excel hisobot</a> <button type="button" class="sec sm" onclick="print()" title="Chop etish yoki «PDF sifatida saqlash»">PDF</button></div>
 </div>
 
 <div class="notes">

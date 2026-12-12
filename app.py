@@ -1456,6 +1456,7 @@ def teacher_dashboard(request: Request, u=Depends(require("teacher")), conn=Depe
                        "graded": len(gg), "avg": sum(gg) / len(gg) if gg else None, "max": max(gg) if gg else None})
     return render(request, "t_dash.html", user=u, stats=stats, cfg=cfg, mx_total=mx, top=top, low=low,
                   hist=hist, hmax=hmax, grades=grades, summary=summary, groups=groups,
+                  qbank=conn.execute("SELECT COUNT(*) FROM questions").fetchone()[0],
                   events=recent_events(conn), now_s=fmt_ts(time.time(), "%H:%M:%S"), win=exam_window(conn))
 
 

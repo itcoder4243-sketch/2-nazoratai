@@ -3,11 +3,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{% block title %}Ustoz paneli{% endblock %} · Nazorat</title>
 <link rel="stylesheet" href="/static/style.css?v=10">
-<link rel="stylesheet" href="/static/teacher.css?v=19"></head>
+<link rel="stylesheet" href="/static/teacher.css?v=20">
+<script>try{var t=localStorage.getItem('theme');document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch(e){}</script></head>
 <body class="t">
 <div class="shell">
 <aside class="side" id="side" aria-label="Asosiy menyu">
-  <div class="brand"><span class="logo">{{ ic('logo') }}</span><div><b>Nazorat</b><small>{% block brand %}Ustoz paneli{% endblock %}</small></div></div>
+  <div class="brand"><span class="logo">{{ ic('logo') }}</span><div><b>Nazorat</b><small>{% block brand %}Ustoz paneli{% endblock %}</small></div>
+    <button type="button" class="themebtn" id="themebtn" aria-label="Yorug' yoki qorong'i rejim" title="Yorug' / qorong'i rejim"><svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/></svg></button></div>
   {% set p = request.url.path %}
   {% block sidenav %}
   {% if exams %}<div class="exams" role="group" aria-label="Nazorat ishlari">
@@ -38,6 +40,11 @@
 {% set msg = request.query_params.get('msg') %}
 {% if msg %}<div class="flash" id="flash">{{ msg }}<button type="button" onclick="this.parentNode.remove()" aria-label="Yopish">×</button></div>{% endif %}
 {% block body %}{% endblock %}</div>
+<script>
+// yorug' / qorong'i rejim (bosh sahifa bilan bir xil "theme" kaliti)
+document.getElementById('themebtn').onclick=function(){const r=document.documentElement;r.classList.add('no-tr');r.dataset.theme=r.dataset.theme==='dark'?'light':'dark';
+  try{localStorage.setItem('theme',r.dataset.theme);}catch(e){}setTimeout(()=>r.classList.remove('no-tr'),60);};
+</script>
 <script>
 // telefon: chap tomondan chiquvchi menyu (pastki chap tugma orqali)
 (function(){
