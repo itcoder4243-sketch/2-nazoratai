@@ -1,13 +1,25 @@
 {% extends "base.html" %}
 {% block body %}
 <main>
-<div class="card">
-<h2>Salom, {{ user.name }}!</h2>
-<p class="mut">Sizning nazorat ishlaringiz. Kerakli ishni tanlang.</p>
+{% set active = cards|selectattr('state', 'in', ['open', 'going'])|list %}
+{% set done = cards|selectattr('state', 'in', ['sent', 'graded'])|list %}
+{% set graded = cards|selectattr('state', 'equalto', 'graded')|list %}
+<div class="card hello">
+<div><h2>Salom, {{ user.name }}!</h2>
+<p class="mut" style="margin:0">Sizning nazorat ishlaringiz. Kerakli ishni tanlang.</p></div>
 </div>
+<div class="skpis">
+<div class="skpi"><span>Jami ishlar</span><b>{{ cards|length }}</b></div>
+<div class="skpi a"><span>Faol</span><b>{{ active|length }}</b></div>
+<div class="skpi"><span>Topshirilgan</span><b>{{ done|length }}</b></div>
+<div class="skpi g"><span>O'rtacha baho</span><b>{{ ((graded|sum(attribute='grade')) / graded|length)|round(1) if graded else '–' }}</b></div>
+</div>
+{% set lbl = {'graded': ('Baholangan', 'g'), 'sent': ('Topshirilgan', 'b'), 'going': ('Davom etmoqda', 'a'), 'open': ('Ochiq', 'a'),
+              'rejected': ('Qabul qilinmagan', 'r'), 'disq': ('Chetlatilgan', 'r'), 'before': ('Boshlanmagan', ''), 'closed': ('Yopiq', '')} %}
 {% for c in cards %}
-<div class="card exam-card">
-<div class="mut">{{ loop.index }}-nazorat ishi</div>
+{% set l = lbl.get(c.state, ('Yopiq', '')) %}
+<div class="card exam-card s-{{ c.state }}">
+<div class="mut">{{ loop.index }}-nazorat ishi · <span class="badge-s {{ l[1] }}">{{ l[0] }}</span></div>
 <h2>{{ c.title }}</h2>
 {% if c.state == 'graded' %}
 <div class="row">

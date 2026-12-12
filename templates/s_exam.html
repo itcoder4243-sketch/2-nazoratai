@@ -44,10 +44,11 @@
 </main>
 </div>
 <script>
-let STRIKES={{ strikes }}; const REMAIN={{ remaining }}, MAXS={{ max_strikes }}, PEN={{ penalty }}, WM="{{ user.name|e }} · {{ user.login|e }}";
+const LKEY={{ ('ans:' ~ user.login ~ ':' ~ att.id ~ ':' ~ att.started_at)|tojson }};
+let STRIKES={{ strikes }}; const REMAIN={{ remaining }}, MAXS={{ max_strikes }}, PEN={{ penalty }}, WM={{ (user.name ~ " · " ~ user.login)|tojson }};
 let end=Date.now()+REMAIN*1000, busy=false, TOTAL=Math.max({{ total }},REMAIN,1);
 const $=s=>document.querySelector(s), tas=[...document.querySelectorAll('textarea')];
-let done=false, armed=false;
+let done=false, armed=false, lastTry=0;
 
 // --- suv belgisi ---
 (function(){const c=$('#wmc');c.width=340;c.height=170;const x=c.getContext('2d');
@@ -56,33 +57,53 @@ x.textAlign='center';x.fillText(WM,0,0);x.fillText(new Date().toLocaleDateString
 $('#wm').style.background='url('+c.toDataURL()+')';})();
 
 // --- server bilan aloqa ---
-async function post(url,body){try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return await r.json();}catch(e){return null;}}
+// javob JSON bo'lmasa (kirish sahifasiga yo'naltirildi): sessiya yopilgan, masalan boshqa qurilmadan kirilgan
+async function post(url,body){try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(r.redirected||!(r.headers.get('content-type')||'').includes('json'))return {lost:true};return await r.json();}catch(e){return null;}}
 function collect(){const a={};tas.forEach(t=>a[t.dataset.id]=t.value);return a;}
 // serverga faqat oxirgi muvaffaqiyatli saqlashdan beri o'zgargan javoblar yuboriladi; yakunda hammasi
 const sent={};tas.forEach(t=>sent[t.dataset.id]=t.value);
 function changed(){const a={};tas.forEach(t=>{if(sent[t.dataset.id]!==t.value)a[t.dataset.id]=t.value;});return a;}
+// internet uzilsa: serverga yetib bormagan javoblar shu qurilmada saqlanadi va sahifa qayta ochilganda tiklanadi
+function keep(){try{const a=changed();if(Object.keys(a).length)localStorage.setItem(LKEY,JSON.stringify(a));else localStorage.removeItem(LKEY);}catch(e){}}
+(function(){let a=null;try{a=JSON.parse(localStorage.getItem(LKEY)||'null');}catch(e){}if(!a)return;
+  tas.forEach(t=>{const v=a[t.dataset.id];if(typeof v!=='string'||v===t.value)return;t.value=v;
+    if(t.dataset.mcq){const box=t.closest('.qc');box.querySelectorAll('.opts input').forEach(r=>{r.checked=r.dataset.idx===v;r.closest('.opt').classList.toggle('on',r.checked);});}});})();
 async function save(final,auto){
   const a=final?collect():changed();
   // har saqlash serverga "sahifa tirik" signali ham: ko'rinish holati va hali yetib bormagan buzilishlar
   const v=pend.slice(0,20);
   const r=await post('/api/save',{answers:a,final:!!final,auto:!!auto,v,vis:document.hidden?'h':'v',a:armed?1:0});
+  if(r&&r.lost){lost();return r;}
   if(r&&r.ok)Object.assign(sent,a);
+  keep();
   if(r&&r.vdone)pend=pend.filter(e=>!r.vdone.includes(e.id));
   if(r&&typeof r.strikes==='number'&&r.strikes>STRIKES){STRIKES=r.strikes;showStrike();}
-  if(r&&r.submitted){finish();return;}
+  if(r&&r.submitted){finish();return r;}
   if(r&&typeof r.remaining==='number')end=Date.now()+r.remaining*1000; // ustoz vaqt qo'shgan bo'lsa
-  $('#saved').textContent=r?'✓ saqlandi '+new Date().toLocaleTimeString().slice(0,5):'⚠ aloqa yo\'q';
+  $('#saved').textContent=r?'✓ saqlandi '+new Date().toLocaleTimeString().slice(0,5):'⚠ aloqa yo\'q · qurilmada saqlandi';
   $('#saved').className='pl '+(r?'ok':'bad');
+  return r;
 }
-function finish(){done=true;location.href='/s';}
+function finish(){done=true;try{localStorage.removeItem(LKEY);}catch(e){}location.href='/s';}
+function lost(){if(done)return;done=true;keep();
+  $('#gtitle').textContent='Sessiya yopildi';
+  $('#gmsg').textContent='Hisobingizga boshqa qurilma yoki brauzerdan kirilgan. Javoblaringiz shu qurilmada saqlandi. Qayta kiring: javoblar tiklanadi. Bu holat ustozga ko\'rinadi.';
+  $('#gbtn').textContent='Qayta kirish';$('#gbtn').onclick=()=>{location.href='/';};gate.classList.add('show');}
 setInterval(()=>save(false),10000);
 tas.forEach(t=>t.addEventListener('blur',()=>save(false)));
+tas.forEach(t=>t.addEventListener('input',keep));
+addEventListener('offline',()=>{$('#saved').textContent='⚠ internet yo\'q · qurilmada saqlanmoqda';$('#saved').className='pl bad';});
+addEventListener('online',()=>save(false));
 // test savoli: tanlangan variantning asl raqami yashirin maydonga yoziladi va darhol saqlanadi
 document.querySelectorAll('.opts input[type=radio]').forEach(r=>r.addEventListener('change',()=>{
   const box=r.closest('.qc'),t=box.querySelector('textarea[data-mcq]');t.value=r.dataset.idx;
   box.querySelectorAll('.opt').forEach(l=>l.classList.toggle('on',l.contains(r)));
   t.dispatchEvent(new Event('input'));save(false);}));
-$('#finish').onclick=async()=>{armed=false;if(confirm('Ishni yuborasizmi? Qaytib bo\'lmaydi.')){await save(true);finish();}else setTimeout(()=>armed=true,800);};
+$('#finish').onclick=async()=>{armed=false;if(confirm('Ishni yuborasizmi? Qaytib bo\'lmaydi.')){
+  const r=await save(true);if(done)return;
+  if(r&&r.ok)finish();else{alert('Internet aloqasi yo\'q, ish hali yuborilmadi. Javoblaringiz shu qurilmada saqlangan. Aloqa tiklangach «Ishni yuborish»ni qayta bosing.');setTimeout(()=>armed=true,800);}}
+  else setTimeout(()=>armed=true,800);};
 
 // --- taymer ---
 setInterval(async()=>{
@@ -90,7 +111,7 @@ setInterval(async()=>{
   $('#clock').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
   $('#timer').classList.toggle('low',s<300);
   $('#tbar i').style.width=Math.min(100,Math.max(0,100-s/TOTAL*100))+'%';
-  if(s<=0&&!done&&!busy){busy=true;await save(true,true);busy=false;}
+  if(s<=0&&!done&&!busy&&Date.now()-lastTry>3000){busy=true;lastTry=Date.now();await save(true,true);busy=false;}
 },500);
 
 const gate=$('#gate');
@@ -102,6 +123,7 @@ async function violation(kind){
   // ikki kanal: darhol /api/violation, yetib bormasa keyingi saqlash bilan (server id bo'yicha takrorlamaydi)
   const e={id:now.toString(36)+Math.random().toString(36).slice(2,8),kind};pend.push(e);
   const r=await post('/api/violation',e);
+  if(r&&r.lost){lost();return;}
   if(r)pend=pend.filter(x=>x!==e);
   if(r&&r.submitted){finish();return;}
   if(r&&r.strike){STRIKES=r.strikes;showStrike();}

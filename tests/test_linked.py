@@ -68,6 +68,7 @@ check("ingliz urinishi asosiy bazaga yozilmadi", m.execute("SELECT COUNT(*) FROM
 check("eski sessiya yopildi", cl("10.0.1.4").get("/s", cookies={"sid": old_sid}, follow_redirects=False).status_code == 303)
 p = html.unescape(s1.get("/s/tests").text)
 check("Testlar oynasida 1-natija saqlanib turibdi, 2-si davom etmoqda", "50.0 / 100" in p and "Ishga qaytish" in p)
+check("Testlar oynasida umumiy ko'rsatkichlar: 2 ish, 1 faol, baho", "Jami ishlar</span><b>2</b>" in p and "Faol</span><b>1</b>" in p and "O'rtacha baho" in p)
 
 # qolgan G1 talabalar: har biriga 3 ta takrorlanmas savol, savollar teng taqsimlanadi
 for i, g in enumerate(g1[1:], 5):

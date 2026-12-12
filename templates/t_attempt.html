@@ -13,7 +13,7 @@
 {% elif strikes %}<p><span class="tag y">Jarima: {{ strikes }} marta chiqqan, avtomatik −{{ deduct|round(0)|int }} ball ayriladi</span></p>{% endif %}
 {% if viol %}
 <details><summary class="tag r" style="cursor:pointer">Jurnal: {{ viol|length }} hodisa</summary>
-<table>{% for v in viol %}<tr><td>{{ v.ts|dt }}</td><td>{{ labels.get(v.kind, v.kind) }}{% if v.info %} <span class="mut">· {{ v.info }}</span>{% endif %}</td><td>{{ '⚠ jarima' if v.penalty == 1 else 'kechirildi' if v.penalty == 2 else '⚑ belgi' if v.kind in labels and v.penalty == 0 and v.kind in ['no_signal','hidden_unreported','fast_text'] else '' }}</td></tr>{% endfor %}</table></details>
+<table>{% for v in viol %}<tr><td>{{ v.ts|dt }}</td><td>{{ labels.get(v.kind, v.kind) }}{% if v.info %} <span class="mut">· {{ v.info }}</span>{% endif %}</td><td>{{ '⚠ jarima' if v.penalty == 1 else 'kechirildi' if v.penalty == 2 else '⚑ belgi' if v.kind in labels and v.penalty == 0 and v.kind in ['no_signal','hidden_unreported','fast_text','relogin'] else '' }}</td></tr>{% endfor %}</table></details>
 {% else %}<span class="tag g">Buzilish yo'q</span>{% endif %}
 </div>
 

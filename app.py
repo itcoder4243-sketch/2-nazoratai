@@ -190,7 +190,8 @@ PENALTY_KINDS = {"tab_hidden", "window_blur", "exit_fullscreen", "printscreen", 
 STRIKE_GAP = 5  # soniya: bitta chiqish bir necha hodisa bersa, bitta jarima
 # halollik belgilari: jarima emas, ustozga ko'rsatiladi (internet uzilishi ham shunday ko'rinishi mumkin)
 FLAG_KINDS = {"no_signal": "Signal kelmadi", "hidden_unreported": "Yashirin, lekin chiqish xabari kelmadi",
-              "fast_text": "Juda tez paydo bo'lgan matn"}
+              "fast_text": "Juda tez paydo bo'lgan matn",
+              "relogin": "Imtihon paytida qayta kirildi (oldingi sessiya yopildi)"}
 SIGNAL_GAP = 45      # soniya: sahifadan shuncha vaqt signal kelmasa belgilanadi (normal: har 10 s)
 FAST_MIN, FAST_RATE = 200, 12  # shuncha belgidan ko'p va soniyasiga shundan tez paydo bo'lsa (inson yozishi ~1-6 belgi/s)
 FLAG_SQL = ",".join(f"'{k}'" for k in FLAG_KINDS)
@@ -1014,7 +1015,7 @@ def login(request: Request, login: str = Form(...), password: str = Form(...), c
             return login_page(request, main, "Login yoki parol noto'g'ri")
         main.execute("DELETE FROM login_fails WHERE k=?", (f"{ip}|{key}",))
         try:
-            return start_session(tconn, u, now, "/s/tests" if u["role"] == "student" and len(TENANTS) > 1 else None)
+            return start_session(tconn, u, now, "/s/tests" if u["role"] == "student" and len(TENANTS) > 1 else None, relog=True)
         finally:
             if tconn is not main:
                 unpool(tconn)
@@ -1023,9 +1024,16 @@ def login(request: Request, login: str = Form(...), password: str = Form(...), c
             unpool(main)
 
 
-def start_session(conn, u, now, dest=None):
+def start_session(conn, u, now, dest=None, relog=False):
     tok = secrets.token_urlsafe(32)
     conn.execute("BEGIN")
+    # imtihon ketayotganda yana login qilindi (boshqa qurilma yoki brauzer bo'lishi mumkin): ustozga belgi, jarima emas
+    if relog and u["role"] == "student" and conn.execute(
+            "SELECT 1 FROM sessions WHERE user_id=? AND created>=?", (u["id"], int(now) - SESSION_TTL)).fetchone():
+        att = conn.execute("SELECT id FROM attempts WHERE user_id=? AND submitted_at IS NULL AND deadline>?",
+                           (u["id"], int(now))).fetchone()
+        if att:
+            add_flag(conn, att["id"], int(now), "relogin", "oldingi qurilmadagi sessiya yopildi")
     conn.execute("DELETE FROM sessions WHERE user_id=? OR created<?", (u["id"], int(now) - SESSION_TTL))  # bitta qurilma
     conn.execute("INSERT INTO sessions(token,user_id,created) VALUES(?,?,?)", (tok, u["id"], int(now)))
     conn.execute("COMMIT")

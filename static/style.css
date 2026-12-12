@@ -123,3 +123,38 @@ header form.lo button:hover{color:var(--pri)}
 .opt.ok{border-color:#16a34a;background:#ecfdf3}.opt.ok b{background:#16a34a;color:#fff}
 .opt.no{border-color:#dc2626;background:#fef2f2}.opt.no b{background:#dc2626;color:#fff}
 .opts.ro .opt{cursor:default}
+
+/* ---- v4: yangi dizayn tizimi (Navy / Electric Blue / Purple), o'quvchi sahifalari ---- */
+:root{--bg:#f4f6fb;--ink:#0f1a36;--mut:#5d6a86;--pri:#1f6bff;--pri2:#7c3aed;--ok:#0f9f6e;--bad:#e11d48;--warn:#d97706;--bd:#e2e7f1}
+body{font-family:Inter,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:radial-gradient(900px 420px at 90% -12%,rgba(31,107,255,.09),transparent 60%),var(--bg)}
+body:not(.t) header{background:rgba(255,255,255,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--bd);position:sticky;top:0;z-index:20;padding:12px 20px}
+header b{display:flex;align-items:center;gap:10px;font-size:17px;color:#0b1b3f}
+header b .lg{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#fff;font-size:15px;background:linear-gradient(135deg,var(--pri),var(--pri2));box-shadow:0 6px 16px rgba(31,107,255,.3)}
+.card{border-radius:16px;box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 26px rgba(15,23,42,.05)}
+button,.btn{border-radius:10px;font-weight:600;transition:transform .12s,filter .12s}
+button:hover,.btn:hover{filter:brightness(1.06)}
+button.ok{background:linear-gradient(135deg,#10b981,#059669)}
+input:focus,textarea:focus,select:focus{outline:0;border-color:var(--pri);box-shadow:0 0 0 3px rgba(31,107,255,.18)}
+.opt:hover{border-color:#93b4ff}.opt.on{border-color:var(--pri);background:#eef4ff}.opt.on b{background:var(--pri)}.opt:focus-within{outline-color:var(--pri)}
+#timer .av{background:#e8f0ff}
+/* o'quvchi: mening nazorat ishlarim */
+.hello{display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;align-items:center}
+.hello h2{margin:0 0 4px}
+.skpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.skpi{background:#fff;border:1px solid var(--bd);border-radius:14px;padding:14px 16px}
+.skpi span{display:block;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+.skpi b{display:block;font-size:26px;line-height:1.2;margin-top:4px;color:#0b1b3f}
+.skpi.a b{color:var(--pri)}.skpi.g b{color:var(--ok)}
+.exam-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;border-left:4px solid var(--bd)}
+.exam-card>*{grid-column:1}
+.exam-card form{grid-column:2;grid-row:1/span 4;margin:0}
+.exam-card h2{margin:2px 0 4px;font-size:19px}
+.exam-card p{margin:0}
+.exam-card.s-open,.exam-card.s-going{border-left-color:var(--pri)}
+.exam-card.s-graded{border-left-color:var(--ok)}.exam-card.s-sent{border-left-color:#38bdf8}
+.exam-card.s-rejected,.exam-card.s-disq{border-left-color:var(--bad)}
+.exam-card .row{grid-template-columns:repeat(2,minmax(110px,160px));gap:10px;margin:4px 0}
+.exam-card .stat{text-align:left;background:#f6f8fc;border-radius:10px;padding:8px 12px}.exam-card .stat b{font-size:22px}
+.badge-s{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;background:#eef1f7;color:var(--mut)}
+.badge-s.a{background:#e8f0ff;color:#1d4ed8}.badge-s.g{background:#dcfce7;color:#047857}.badge-s.r{background:#ffe4e6;color:#be123c}.badge-s.b{background:#e0f2fe;color:#0369a1}
+@media(max-width:640px){.skpis{grid-template-columns:1fr 1fr}.exam-card{grid-template-columns:1fr}.exam-card form{grid-column:1;grid-row:auto;margin-top:8px}.exam-card form button{width:100%}}
