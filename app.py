@@ -3106,13 +3106,14 @@ def platform_stats():
     """Haqiqiy raqamlar: barcha ustozlardagi o'quvchilar va topshirilgan ishlar (5 daqiqa xotirada)."""
     if _pstats["v"] and time.time() - _pstats["t"] < 300:
         return _pstats["v"]
-    st = {"students": 0, "done": 0, "teachers": 0}
+    st = {"students": 0, "done": 0, "teachers": 0, "questions": 0}
     for t in [t for t in TENANTS if live(t)]:
         try:
             c = pooled(t)
             try:
                 st["students"] += c.execute("SELECT COUNT(*) FROM users WHERE role='student'").fetchone()[0]
                 st["done"] += c.execute("SELECT COUNT(*) FROM attempts WHERE submitted_at IS NOT NULL").fetchone()[0]
+                st["questions"] += c.execute("SELECT COUNT(*) FROM questions").fetchone()[0]
             finally:
                 unpool(c)
         except (sqlite3.Error, KeyError):

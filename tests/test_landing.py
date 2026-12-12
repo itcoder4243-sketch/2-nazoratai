@@ -21,7 +21,7 @@ def cl(ip):
 
 A.create_account("Boshqa Ustoz", "", "Fizika", "", 0, 0, 0)  # platforma rejimi: bir nechta ustoz
 p = html.unescape(cl("10.0.8.1").get("/").text)
-check("bosh sahifa: sarlavha, imkoniyatlar, narxlar, savollar", "Nazorat ishini o'tkazing" in p and 'id="imkoniyatlar"' in p
+check("bosh sahifa: sarlavha, imkoniyatlar, narxlar, savollar", "Onlayn nazorat ishi — " in p and "Tizimga kirish" in p and 'id="ustozlar"' in p and 'id="oquvchilar"' in p and 'id="markazlar"' in p and 'id="imkoniyatlar"' in p
       and 'id="narxlar"' in p and "Ko'p so'raladigan savollar" in p)
 check("bosh sahifa: kirish oynasi birinchi ekranda", 'action="/login"' in p and 'name="login"' in p and 'name="password"' in p)
 check("bosh sahifa: bepul sinov tugmasi", p.count('href="/register"') >= 3)
