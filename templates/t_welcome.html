@@ -1,0 +1,20 @@
+{% extends "base_t.html" %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>Xush kelibsiz, {{ user.name.split()[0] if user.name.split() else user.name }}!</h1>
+  <p class="mut">Bepul sinov: {{ acc.days_left }} kun · {{ acc.max_students }} ta o'quvchigacha. Login: <code>{{ user.login }}</code> · sayt: {{ site }}</p></div></div>
+<section class="card sec">
+<div class="bar"><h2>3 qadamda birinchi nazorat ishi</h2></div>
+<ol class="steps">
+<li><b>Savollar qo'shing.</b> Test (A/B/C/D) yoki yozma. Bittalab yoki Excel shablon bilan ko'plab.
+  <div><a class="btn sm" href="/t/questions">Savollar →</a></div></li>
+<li><b>O'quvchilarni yuklang.</b> Excel shablonga ism va guruhni yozing: login va parollar avtomatik yaratiladi.
+  <div><a class="btn sm" href="/t/students">Talabalar →</a></div></li>
+<li><b>Vaqt va savollar sonini belgilang</b>, keyin o'quvchilarga login-parol kartochkalarini tarqating.
+  <div><a class="btn sm" href="/t/settings">Sozlamalar →</a></div></li>
+</ol>
+<p class="mut">Sinov muddati tugagach ma'lumotlaringiz saqlanib qoladi. Davom ettirish uchun obunani faollashtirish kifoya{% if acc %} (Obuna sahifasi){% endif %}.</p>
+</section>
+</main>
+<style>.steps{margin:0;padding-left:22px;display:grid;gap:16px;line-height:1.5}.steps li div{margin-top:6px}</style>
+{% endblock %}

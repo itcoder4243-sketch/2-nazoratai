@@ -14,6 +14,7 @@
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 <p><button style="width:100%">Kirish</button></p>
 </form>
+{% if signup %}<p class="mut" style="text-align:center;margin:0 0 10px">Ustozmisiz? <a href="/register"><b>Bepul sinab ko'ring</b></a></p>{% endif %}
 <p class="rules">ⓘ Imtihon vaqtida oynadan chiqsangiz −{{ penalty }} ball, {{ max_strikes }}-marta chiqsangiz chetlatilasiz. Nusxa olish taqiqlangan.</p>
 </div>
 {% endblock %}

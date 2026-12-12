@@ -2,7 +2,7 @@
 {% block body %}
 <main>
 {% set st = 'Bloklangan' if acc.reason == 'blocked' else 'Tugagan' if acc.reason == 'expired' else 'Faol' %}
-<div class="phead"><div><h1>{{ acc.name }}</h1>
+<div class="phead"><div><h1>{{ acc.name }}{% if acc.source == 'signup' %} <span class="tag y">O'zi ro'yxatdan o'tgan</span>{% endif %}</h1>
   <p class="mut">Login <code>{{ acc.login }}</code> · {{ acc.students }} o'quvchi · oxirgi faollik: {{ acc.last|dtf if acc.last else '—' }}</p></div>
   <span class="tag {{ 'r' if st != 'Faol' else 'g' }}">{{ st }}</span></div>
 

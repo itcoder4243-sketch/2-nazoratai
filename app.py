@@ -95,7 +95,7 @@ if COOKIE_SECURE:  # faqat HTTPS orqali ishlaganda
 
 def body_limit(path):
     """So'rov tanasining eng katta hajmi (bayt): javob saqlash ~100 KB, savol/talaba ro'yxati yuklash ~1 MB."""
-    if path == "/login":
+    if path in ("/login", "/register", "/admin/login"):
         return 16 * 1024
     if path.startswith("/api/"):
         return 256 * 1024
@@ -204,8 +204,13 @@ class TConn(sqlite3.Connection):
     tenant = ""  # qaysi ustoz bazasi (TENANTS kaliti)
 
 
-def connect(tenant=""):
-    conn = sqlite3.connect(TENANTS[tenant], timeout=15, isolation_level=None, check_same_thread=False, factory=TConn)
+def connect(tenant="", create=False):
+    """Ustoz bazasiga ulanish. Mavjud ustoz bazasi faqat "rw" rejimida ochiladi: fayl o'chirilgan bo'lsa,
+    o'rniga bo'sh fayl yaratilmaydi (xato chiqadi)."""
+    path = TENANTS[tenant]
+    if tenant and not create:
+        path = Path(path).resolve().as_uri() + "?mode=rw"
+    conn = sqlite3.connect(path, timeout=15, isolation_level=None, check_same_thread=False, factory=TConn, uri=bool(tenant and not create))
     conn.tenant = tenant
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA synchronous=NORMAL")  # WAL bilan xavfsiz; har yozuvda diskni kutmaydi (HDD da juda muhim)
@@ -233,13 +238,21 @@ def refresh_tenants(force=False):
         if k not in TENANTS and re.fullmatch(r"t_[a-z0-9]{2,30}\.db", f.name):
             _pools.setdefault(k, queue.LifoQueue())
             TENANTS[k] = str(f)
+    for k in [k for k, v in TENANTS.items() if k and not os.path.exists(v)]:  # boshqa worker o'chirgan baza
+        TENANTS.pop(k, None)
+        _pools.pop(k, None)
+
+
+def live(t):
+    """Baza hali bormi (boshqa worker uni o'chirgan bo'lishi mumkin: ro'yxat hali yangilanmagan)."""
+    return t in TENANTS and (not t or os.path.exists(TENANTS[t]))
 
 
 def tenant_of(request):
     t = request.cookies.get("db", "")
-    if t and t not in TENANTS:
-        refresh_tenants()
-    return t if t in TENANTS else ""
+    if t and not live(t):
+        refresh_tenants(force=True)
+    return t if live(t) else ""
 
 
 def checkpointer():
@@ -248,12 +261,14 @@ def checkpointer():
     while True:
         time.sleep(2)
         for t, p in list(TENANTS.items()):
+            if os.path.basename(p).startswith("new_"):  # hali yaratilayotgan baza (nomi o'zgarishi kerak)
+                continue
             try:
                 if t not in conns:
-                    conns[t] = sqlite3.connect(p, timeout=15, isolation_level=None, check_same_thread=False)
+                    conns[t] = connect(t)  # o'chirilgan baza qayta yaratilmaydi
                 conns[t].execute("PRAGMA wal_checkpoint(PASSIVE)")
-            except sqlite3.Error:
-                pass
+            except Exception:
+                conns.pop(t, None)
 
 
 def init_db():
@@ -341,6 +356,8 @@ CREATE TABLE IF NOT EXISTS tenants(key TEXT PRIMARY KEY, account_id INTEGER NOT 
 CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, ts INTEGER, action TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS admin_sessions(token TEXT PRIMARY KEY, created INTEGER);
 CREATE INDEX IF NOT EXISTS ix_tenants_acc ON tenants(account_id);
+CREATE TABLE IF NOT EXISTS signups(ip TEXT, ts INTEGER, ok INTEGER, account_id INTEGER);
+CREATE INDEX IF NOT EXISTS ix_signups ON signups(ip, ts);
 """
 DAY = 86400
 
@@ -437,7 +454,7 @@ def students_used(keys):
     """Akkauntdagi o'quvchilar soni (bog'langan fanlardagi nusxalar bitta odam sanaladi)."""
     logins = set()
     for k in keys:
-        if k in TENANTS:
+        if live(k):
             c = pooled(k)
             try:
                 logins |= {r[0] for r in c.execute("SELECT login FROM users WHERE role='student'")}
@@ -450,7 +467,7 @@ def login_taken(login, skip=None):
     """Login biror ustoz bazasida bormi (skip = (baza, id): o'zini hisobga olmaslik). Loginlar platforma bo'yicha
     yagona bo'lsa, kirishda kim ekanligi parolga qarab taxmin qilinmaydi."""
     refresh_tenants()
-    for t in list(TENANTS):
+    for t in [t for t in TENANTS if live(t)]:
         c = pooled(t)
         try:
             r = c.execute("SELECT id FROM users WHERE login=?", (login,)).fetchone()
@@ -468,7 +485,7 @@ def gen_teacher_pw(name):
 
 
 def migrate(tenant=""):
-    conn = connect(tenant)
+    conn = connect(tenant, create=True)
     conn.execute("PRAGMA journal_mode=WAL")  # bir marta: bazaga yoziladi va saqlanib qoladi
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     conn.executescript(SCHEMA)
@@ -657,9 +674,9 @@ def setting_s(conn, key, default=""):
 
 def login_page(request, conn, error=None):
     if len(TENANTS) > 1:
-        return render(request, "login.html", error=error, title="Nazorat ishi", minutes=None, q_count=None,
+        return render(request, "login.html", error=error, title="Nazorat ishi", minutes=None, q_count=None, signup=SIGNUP_ON,
                       penalty=setting(conn, "penalty_points"), max_strikes=setting(conn, "max_strikes"))
-    return render(request, "login.html", error=error, title=setting_s(conn, "exam_title", "Nazorat ishi"),
+    return render(request, "login.html", error=error, title=setting_s(conn, "exam_title", "Nazorat ishi"), signup=SIGNUP_ON,
                   minutes=setting(conn, "duration_min"), q_count=setting(conn, "q_count"),
                   penalty=setting(conn, "penalty_points"), max_strikes=setting(conn, "max_strikes"))
 
@@ -958,8 +975,11 @@ def login(request: Request, login: str = Form(...), password: str = Form(...), c
         u, tconn, tried = None, None, False
         refresh_tenants()
         for t in list(TENANTS):
-            c = main if t == "" else pooled(t)
-            r = c.execute("SELECT * FROM users WHERE login=?", (key,)).fetchone()
+            try:
+                c = main if t == "" else pooled(t)
+                r = c.execute("SELECT * FROM users WHERE login=?", (key,)).fetchone()
+            except (sqlite3.Error, KeyError):  # endigina o'chirilgan baza: qolganlar ishlayveradi
+                continue
             if r:
                 tried = True
                 if secrets.compare_digest(r["pw_hash"], hash_pw(password, r["salt"])):
@@ -1021,7 +1041,7 @@ def logout(request: Request, conn=Depends(get_db)):
 def linked(conn, u):
     """[(baza, foydalanuvchi qatori)] TENANTS tartibida, joriy baza ham kiradi."""
     out = []
-    for t in TENANTS:
+    for t in [t for t in TENANTS if live(t)]:
         if t == conn.tenant:
             out.append((t, u))
             continue
@@ -2485,7 +2505,7 @@ def make_backup(kind="qolda", tenant=""):
     stamp = fmt_ts(time.time(), "%Y-%m-%d" if kind == "kunlik" else "%Y-%m-%d_%H-%M-%S")
     dst = bdir / f"nazorat_{kind}_{stamp}.db"
     tmp = dst.with_suffix(".tmp")
-    src = sqlite3.connect(TENANTS[tenant], timeout=30)
+    src = connect(tenant)
     out = sqlite3.connect(str(tmp))
     try:
         src.backup(out)
@@ -2546,6 +2566,7 @@ def backup_loop():
                         os.replace(pday.with_suffix(".tmp"), pday)
                         for old in sorted(pdir.glob("platform_*.db"))[:-BACKUP_KEEP]:
                             old.unlink(missing_ok=True)
+                        clean_trials()  # kuniga bir marta, zaxiradan keyin
         except Exception as e:  # zaxira xatosi ilovani to'xtatmasin
             print("[nazorat] zaxira xatosi:", e, flush=True)
         time.sleep(600)
@@ -2757,7 +2778,7 @@ def require_admin(request: Request):
 def last_activity(keys):
     t = 0
     for k in keys:
-        if k in TENANTS:
+        if live(k):
             c = pooled(k)
             try:
                 t = max(t, c.execute("SELECT MAX(x) FROM (SELECT MAX(created) x FROM sessions UNION ALL "
@@ -2779,7 +2800,7 @@ def account_rows(aid=None):
     refresh_tenants()
     out = []
     for r in rows:
-        ks = [k for k in keys.get(r["id"], []) if k in TENANTS]
+        ks = [k for k in keys.get(r["id"], []) if live(k)]
         d = sub_info(r, ks)
         t = teacher_of(ks[0]) if ks else None
         d.update(login=t["login"] if t else "—", students=students_used(ks), subjects=[(k, exam_title(k)) for k in ks],
@@ -2896,7 +2917,8 @@ def admin_home(request: Request, _=Depends(require_admin)):
     rows, now = account_rows(), time.time()
     kp = {"all": len(rows), "active": sum(r["active"] for r in rows),
           "soon": sum(1 for r in rows if r["active"] and r["expires_at"] and r["expires_at"] - now <= 7 * DAY),
-          "off": sum(not r["active"] for r in rows), "students": sum(r["students"] for r in rows)}
+          "off": sum(not r["active"] for r in rows), "students": sum(r["students"] for r in rows),
+          "trial": sum(1 for r in rows if r["source"] == "signup" and r["active"])}
     return admin_render(request, "a_home.html", rows=rows, kp=kp)
 
 
@@ -3023,6 +3045,160 @@ def admin_account_password(aid: int, request: Request, _=Depends(require_admin))
         p.close()
     return admin_render(request, "a_created.html", res={"id": aid, "login": acc["login"], "pw": pw}, acc=admin_acc(aid),
                         title="Yangi parol")
+
+
+# ---------------- o'zi ro'yxatdan o'tish: bepul sinov ----------------
+# Himoya (CAPTCHA'siz): yashirin "tuzoq" maydon, formani juda tez yoki juda kech yuborish, bitta IP dan kuniga
+# ko'pi bilan SIGNUP_PER_IP ta, butun sayt bo'yicha soatiga SIGNUP_PER_HOUR ta, bitta telefon raqamiga bitta sinov.
+SIGNUP_ON = os.environ.get("SIGNUP_ENABLED", "1") == "1"
+TRIAL_DAYS = int(os.environ.get("TRIAL_DAYS", "7"))
+TRIAL_STUDENTS = int(os.environ.get("TRIAL_STUDENTS", "30"))
+TRIAL_SUBJECTS = int(os.environ.get("TRIAL_SUBJECTS", "1"))
+SIGNUP_PER_IP, SIGNUP_PER_HOUR, SIGNUP_PER_DAY = 3, 15, 60
+FORM_MIN_SEC, FORM_MAX_SEC = 4, 2 * 3600
+
+
+def form_token():
+    ts = str(int(time.time()))
+    return ts + "." + hmac.new(_PWK, b"form" + ts.encode(), hashlib.sha256).hexdigest()[:20]
+
+
+def form_age(tok):
+    """Forma qancha vaqt oldin ochilgan (soniya); token soxta bo'lsa None."""
+    ts, _, sig = (tok or "").partition(".")
+    if not ts.isdigit() or not hmac.compare_digest(sig, hmac.new(_PWK, b"form" + ts.encode(), hashlib.sha256).hexdigest()[:20]):
+        return None
+    return time.time() - int(ts)
+
+
+def norm_phone(v):
+    d = re.sub(r"\D", "", v or "")
+    if len(d) == 9:
+        d = "998" + d
+    return "+" + d if len(d) == 12 and d.startswith("998") else None
+
+
+def phone_used(phone):
+    p = pconn()
+    try:
+        return any(norm_phone(r[0]) == phone for r in p.execute("SELECT phone FROM accounts WHERE phone IS NOT NULL AND phone<>''"))
+    finally:
+        p.close()
+
+
+def signup_page(request, error=None, f=None):
+    return render(request, "register.html", error=error, f=f or {}, tok=form_token(), days=TRIAL_DAYS,
+                  students=TRIAL_STUDENTS, subjects=TRIAL_SUBJECTS)
+
+
+@app.get("/register")
+def register_page(request: Request):
+    if not SIGNUP_ON:
+        raise HTTPException(404)
+    return signup_page(request)
+
+
+@app.post("/register")
+def register(request: Request, name: str = Form(""), phone: str = Form(""), subject: str = Form(""), org: str = Form(""),
+             login: str = Form(""), password: str = Form(""), password2: str = Form(""), website: str = Form(""),
+             tok: str = Form(""), agree: str = Form("")):
+    if not SIGNUP_ON:
+        raise HTTPException(404)
+    same_origin(request)
+    ip, now = client_ip(request), int(time.time())
+    f = dict(name=name, phone=phone, subject=subject, org=org, login=login)
+    p = pconn()
+    try:
+        by_ip = p.execute("SELECT COUNT(*) FROM signups WHERE ip=? AND ts>?", (ip, now - DAY)).fetchone()[0]
+        by_hour = p.execute("SELECT COUNT(*) FROM signups WHERE ok=1 AND ts>?", (now - 3600,)).fetchone()[0]
+        by_day = p.execute("SELECT COUNT(*) FROM signups WHERE ok=1 AND ts>?", (now - DAY,)).fetchone()[0]
+        if by_ip >= SIGNUP_PER_IP or by_hour >= SIGNUP_PER_HOUR or by_day >= SIGNUP_PER_DAY:
+            return signup_page(request, "Hozir ro'yxatdan o'tib bo'lmaydi. Birozdan keyin qayta urining yoki administratorga murojaat qiling.", f)
+        age = form_age(tok)
+        if website or age is None or age < FORM_MIN_SEC or age > FORM_MAX_SEC:
+            # bot: hech narsa yaratilmaydi, lekin unga sababi aytilmaydi (urinishi IP chegarasiga sanaladi)
+            p.execute("INSERT INTO signups(ip, ts, ok) VALUES(?,?,0)", (ip, now))
+            print(f"[nazorat] ro'yxatdan o'tish: bot belgisi, IP {ip}", flush=True)
+            if age is not None and age > FORM_MAX_SEC:
+                return signup_page(request, "Sahifa juda uzoq ochiq turdi. Qayta yuboring.", f)
+            return render(request, "register_done.html", fake=True)
+    finally:
+        p.close()
+    name, subject = " ".join(name.split())[:120], " ".join(subject.split())[:120]
+    ph = norm_phone(phone)
+    err = ("Ism-familiyangizni to'liq yozing" if len(name) < 5 or len(name.split()) < 2 else
+           "Telefon raqami noto'g'ri (masalan +998 90 123 45 67)" if not ph else
+           "Fan nomini yozing" if len(subject) < 2 else
+           "Parol kamida 8 belgi bo'lsin, harf va raqam aralash" if len(password) < 8 or password.isdigit() or password.isalpha() else
+           "Parol va takrori mos emas" if password != password2 else
+           "Foydalanish shartlariga rozilik bildiring" if not agree else
+           "Bu telefon raqamiga sinov muddati allaqachon berilgan. Davom etish uchun administratorga murojaat qiling" if phone_used(ph) else None)
+    if err:
+        return signup_page(request, err, f)
+    note = " ".join(org.split())[:200]
+    res, err = create_account(name, ph, subject, login, TRIAL_STUDENTS, TRIAL_SUBJECTS, 0,
+                              (note + " · " if note else "") + "o'zi ro'yxatdan o'tdi", source="signup", pw=password)
+    if err:
+        return signup_page(request, err, f)
+    p = pconn()
+    try:
+        p.execute("UPDATE accounts SET expires_at=? WHERE id=?", (now + TRIAL_DAYS * DAY, res["id"]))
+        log_action(p, res["id"], f"Bepul sinov: {TRIAL_DAYS} kun", f"IP {ip}")
+        p.execute("INSERT INTO signups(ip, ts, ok, account_id) VALUES(?,?,1,?)", (ip, now, res["id"]))
+    finally:
+        p.close()
+    print(f"[nazorat] yangi sinov akkaunti: {res['login']}, IP {ip}", flush=True)
+    c = pooled(res["key"])
+    try:  # darhol kiradi: login va parolni o'zi tanlagan
+        u = c.execute("SELECT * FROM users WHERE role='teacher'").fetchone()
+        return start_session(c, u, time.time(), "/t/welcome")
+    finally:
+        unpool(c)
+
+
+@app.get("/t/welcome")
+def teacher_welcome(request: Request, u=Depends(require("teacher")), conn=Depends(get_db)):
+    return render(request, "t_welcome.html", user=u, acc=account(conn.tenant), site=site_url(request))
+
+
+def clean_trials():
+    """Muddati 30 kundan ko'proq oldin tugagan, umuman ishlatilmagan (o'quvchi ham, savol ham yo'q) va
+    uzaytirilmagan sinov akkauntlari o'chiriladi. To'lov qilgan yoki biror narsa kiritgan akkauntga tegilmaydi."""
+    now, removed = int(time.time()), 0
+    p = pconn()
+    try:
+        rows = p.execute("SELECT a.id FROM accounts a WHERE a.source='signup' AND a.expires_at>0 AND a.expires_at<? "
+                         "AND NOT EXISTS (SELECT 1 FROM payments x WHERE x.account_id=a.id AND x.action LIKE '+%')",
+                         (now - 30 * DAY,)).fetchall()
+        for (aid,) in rows:
+            keys = [r[0] for r in p.execute("SELECT key FROM tenants WHERE account_id=?", (aid,))]
+            used = False
+            for k in keys:
+                if k in TENANTS:
+                    c = pooled(k)
+                    try:
+                        used = used or c.execute("SELECT (SELECT COUNT(*) FROM users WHERE role='student') + "
+                                                 "(SELECT COUNT(*) FROM questions)").fetchone()[0] > 0
+                    finally:
+                        unpool(c)
+            if used or not keys or any(not k.startswith("u") for k in keys):
+                continue
+            p.execute("DELETE FROM tenants WHERE account_id=?", (aid,))
+            p.execute("UPDATE accounts SET blocked=1, note=COALESCE(note,'') || ' · ishlatilmagan sinov, tozalandi' WHERE id=?", (aid,))
+            for k in keys:
+                c = _pools.pop(k, None)
+                while c and not c.empty():
+                    c.get_nowait().close()
+                path = Path(TENANTS.pop(k, str(Path(DB_PATH).parent / f"t_{k}.db")))
+                for f in (path, Path(f"{path}-wal"), Path(f"{path}-shm")):
+                    f.unlink(missing_ok=True)
+            removed += 1
+        p.execute("DELETE FROM signups WHERE ts<?", (now - 30 * DAY,))
+    finally:
+        p.close()
+    if removed:
+        print(f"[nazorat] ishlatilmagan sinov akkauntlari tozalandi: {removed}", flush=True)
+    return removed
 
 
 init_db()

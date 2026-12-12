@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Bepul sinab ko'rish · Nazorat{% endblock %}
+{% block header %}{% endblock %}
+{% block bodyclass %}lg{% endblock %}
+{% block body %}
+<div class="card login reg">
+<div class="lhead"><span class="lic" aria-hidden="true">✓</span>
+<div><h2>Bepul sinab ko'rish</h2><div class="mut">{{ days }} kun · {{ students }} ta o'quvchigacha · karta shart emas</div></div></div>
+<ul class="perks">
+<li>Onlayn nazorat ishi: test (avtomatik baholanadi) va yozma savollar</li>
+<li>O'quvchilarni Excel bilan yuklash, login-parollar avtomatik</li>
+<li>Ko'chirishga qarshi himoya: oynadan chiqish, nusxa, skrinshot nazorati</li>
+</ul>
+<form method="post" action="/register" autocomplete="on">
+<input type="hidden" name="tok" value="{{ tok }}">
+<div class="hp" aria-hidden="true"><label for="website">Veb-sayt</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+<label for="name">F.I.Sh.</label><input id="name" name="name" required maxlength="120" value="{{ f.name or '' }}" autocomplete="name" placeholder="Karimov Anvar Olimovich">
+<label for="phone">Telefon</label><input id="phone" name="phone" required inputmode="tel" value="{{ f.phone or '' }}" autocomplete="tel" placeholder="+998 90 123 45 67">
+<div class="two">
+<div><label for="subject">Fan</label><input id="subject" name="subject" required maxlength="120" value="{{ f.subject or '' }}" placeholder="Matematika"></div>
+<div><label for="org">Muassasa <small class="mut">(ixtiyoriy)</small></label><input id="org" name="org" maxlength="200" value="{{ f.org or '' }}" placeholder="12-maktab"></div>
+</div>
+<label for="lg">Login <small class="mut">(ixtiyoriy, bo'sh qolsa avtomatik)</small></label>
+<input id="lg" name="login" maxlength="40" value="{{ f.login or '' }}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="masalan karimov">
+<div class="two">
+<div><label for="pw">Parol</label><input id="pw" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="kamida 8 belgi"></div>
+<div><label for="pw2">Parol takrori</label><input id="pw2" name="password2" type="password" required minlength="8" autocomplete="new-password"></div>
+</div>
+<label class="agree"><input type="checkbox" name="agree" value="1" required> Ma'lumotlarim faqat shu platformada nazorat ishlarini o'tkazish uchun ishlatilishiga roziman</label>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<p><button style="width:100%">Ro'yxatdan o'tish va kirish</button></p>
+</form>
+<p class="mut" style="text-align:center;margin:0">Akkauntingiz bormi? <a href="/">Kirish</a></p>
+</div>
+<style>
+.reg{max-width:520px}
+.perks{margin:4px 0 14px;padding-left:18px;color:#4b5375;font-size:14px;line-height:1.55}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.agree{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:#4b5375;margin:12px 0 4px;font-weight:400}.agree input{width:auto;margin:3px 0 0}
+.hp{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}
+@media(max-width:520px){.two{grid-template-columns:1fr;gap:0}}
+</style>
+{% endblock %}
