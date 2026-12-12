@@ -308,3 +308,7 @@ html[data-theme=dark] .themebtn .svg{transform:rotate(180deg)}
 .chips .svg{width:15px;height:15px;color:var(--pri)}
 @media print{.chips{display:none}}
 html.no-tr *{transition:none!important}
+@media(max-width:860px){
+  details>summary{padding:10px 0;min-height:40px}
+  .chips a,.chips span{min-height:36px}
+}

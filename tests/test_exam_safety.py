@@ -75,5 +75,9 @@ r = b.post("/api/save", json={"answers": {str(q1[0]): "muddatdan keyin"}}).json(
 check("muddatdan keyin saqlash rad etildi", r.get("ok") is False and r.get("submitted") is True)
 check("muddatdan keyin javob yozilmadi", db().execute("select answer from attempt_q where id=?", (q1[0],)).fetchone()[0] == "")
 
+# telefon: test variantlaridagi yashirin radio tugma sahifani kengaytirmaydi (8-bosqichda topilgan xato)
+css = cl().get("/static/style.css").text
+check("telefon: .opt ichidagi radio o'z joyida, 1px", ".opt{position:relative}" in css and "width:1px;height:1px" in css)
+
 print("\nNATIJA:", "HAMMASI TO'G'RI" if ok_all else "XATOLAR BOR")
 sys.exit(0 if ok_all else 1)

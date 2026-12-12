@@ -116,7 +116,7 @@ header form.lo button:hover{color:var(--pri)}
 .opts{display:grid;gap:8px;margin:10px 0 4px}
 .opt{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1.5px solid #d6dbe8;border-radius:12px;cursor:pointer;background:#fff;line-height:1.4;transition:.12s}
 .opt:hover{border-color:#a5b4fc}
-.opt input{position:absolute;opacity:0;pointer-events:none}
+.opt{position:relative}.opt input{position:absolute;left:0;top:0;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
 .opt b{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#eef1f8;color:#4b5375;font-size:14px}
 .opt.on{border-color:#4f46e5;background:#eef0ff}.opt.on b{background:#4f46e5;color:#fff}
 .opt:focus-within{outline:2px solid #4f46e5;outline-offset:2px}
@@ -158,3 +158,12 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--pri);box-sh
 .badge-s{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;background:#eef1f7;color:var(--mut)}
 .badge-s.a{background:#e8f0ff;color:#1d4ed8}.badge-s.g{background:#dcfce7;color:#047857}.badge-s.r{background:#ffe4e6;color:#be123c}.badge-s.b{background:#e0f2fe;color:#0369a1}
 @media(max-width:640px){.skpis{grid-template-columns:1fr 1fr}.exam-card{grid-template-columns:1fr}.exam-card form{grid-column:1;grid-row:auto;margin-top:8px}.exam-card form button{width:100%}}
+/* ---- v5: telefon (8-bosqich) ---- */
+header form.lo button{min-height:40px;padding:0 6px}
+@media(max-width:420px){
+  #timer{padding:8px 10px;gap:8px}
+  #timer .av{display:none}
+  #timer .nm b{max-width:30vw}
+  #timer .pills{gap:5px}
+  #timer b#clock{font-size:21px;min-width:58px}
+}

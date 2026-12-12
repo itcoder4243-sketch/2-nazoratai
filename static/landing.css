@@ -51,7 +51,7 @@ h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;back
 .lead{font-size:18px;color:var(--mut);margin:0 0 28px;max-width:560px}
 .cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 .trust{list-style:none;display:flex;flex-wrap:wrap;gap:8px 18px;padding:0;margin:20px 0 0;color:var(--mut);font-size:14px;font-weight:500}
-.trust li{white-space:nowrap}.demo-link{font-weight:600;text-decoration:none;color:var(--blue2)}
+.trust li{white-space:nowrap}.demo-link{font-weight:600;text-decoration:none;color:var(--blue2);display:inline-block;padding:10px 4px;margin:-10px -4px}
 /* 3D sahna: monitor va suzuvchi kartochkalar (faqat CSS 3D, kutubxonasiz) */
 .scene{position:relative;height:520px;perspective:1600px}
 .rig{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateX(var(--rx,8deg)) rotateY(var(--ry,-18deg));transition:transform .25s ease-out}
