@@ -3127,7 +3127,7 @@ def platform_stats():
 
 
 LEGAL_UPDATED = "2026-yil 12-dekabr"  # Maxfiylik siyosati va Foydalanish shartlari kuchga kirgan sana
-PUBLIC_PAGES = ("/", "/register", "/privacy", "/terms")
+PUBLIC_PAGES = ("/", "/register", "/demo", "/privacy", "/terms")
 
 
 @app.get("/robots.txt")
@@ -3142,6 +3142,12 @@ def sitemap(request: Request):
     urls = "".join(f"<url><loc>{site}{p}</loc></url>" for p in PUBLIC_PAGES if p != "/register" or SIGNUP_ON)
     return Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                     + urls + "</urlset>", media_type="application/xml")
+
+
+@app.get("/demo")
+def demo_page(request: Request):
+    """Ro'yxatdan o'tmasdan namunaviy nazorat ishi: hammasi brauzerda, serverga hech narsa yozilmaydi."""
+    return render(request, "demo.html", signup=SIGNUP_ON)
 
 
 @app.get("/privacy")
@@ -3273,7 +3279,7 @@ def register(request: Request, name: str = Form(""), phone: str = Form(""), subj
            "Telefon raqami noto'g'ri (masalan +998 90 123 45 67)" if not ph else
            "Fan nomini yozing" if len(subject) < 2 else
            "Parol kamida 8 belgi bo'lsin, harf va raqam aralash" if len(password) < 8 or password.isdigit() or password.isalpha() else
-           "Parol va takrori mos emas" if password != password2 else
+           "Parol va takrori mos emas" if password2 and password != password2 else
            "Foydalanish shartlariga rozilik bildiring" if not agree else
            "Bu telefon raqamiga sinov muddati allaqachon berilgan. Davom etish uchun administratorga murojaat qiling" if phone_used(ph) else None)
     if err:

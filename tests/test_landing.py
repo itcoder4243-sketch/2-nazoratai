@@ -21,7 +21,7 @@ def cl(ip):
 
 A.create_account("Boshqa Ustoz", "", "Fizika", "", 0, 0, 0)  # platforma rejimi: bir nechta ustoz
 p = html.unescape(cl("10.0.8.1").get("/").text)
-check("bosh sahifa: sarlavha, imkoniyatlar, narxlar, savollar", "Onlayn nazorat ishi" in p and 'id="imkoniyatlar"' in p
+check("bosh sahifa: sarlavha, imkoniyatlar, narxlar, savollar", "Nazorat ishini o'tkazing" in p and 'id="imkoniyatlar"' in p
       and 'id="narxlar"' in p and "Ko'p so'raladigan savollar" in p)
 check("bosh sahifa: kirish oynasi birinchi ekranda", 'action="/login"' in p and 'name="login"' in p and 'name="password"' in p)
 check("bosh sahifa: bepul sinov tugmasi", p.count('href="/register"') >= 3)
@@ -54,6 +54,12 @@ check("noto'g'ri Telegram nomi rad etiladi", "Telegram nomi" in html.unescape(Ad
 check("boshqa saytdan forma (CSRF) — 403", Ad.post("/admin/site", data=f, headers={"origin": "https://evil.example"}).status_code == 403)
 check("kirmagan odam narxni o'zgartira olmaydi", cl("10.0.8.7").post("/admin/site", data=f, follow_redirects=False).status_code == 303)
 
+d = cl("10.0.8.10").get("/demo")
+check("demo: ro'yxatsiz ochiladi, savollar va natija brauzerda", d.status_code == 200 and "Demo" in d.text and "fetch(" not in d.text
+      and "/api/" not in d.text and 'href="/register"' in d.text)
+p2 = cl("10.0.8.11").get("/").text
+check("bosh sahifa: demo, ishonch belgilari, ketish oldidan taklif", 'href="/demo"' in p2 and "Karta shart emas" in p2 and 'id="exit"' in p2 and 'id="stick"' in p2)
+check("telefon/Telegram ko'rsatilsa Telegram tugmasi", "tgfab" in p2)
 r = cl("10.0.8.8").get("/robots.txt")
 check("robots.txt: panellar qidiruvga chiqmaydi", r.status_code == 200 and "Disallow: /admin" in r.text and "Disallow: /t" in r.text)
 check("bosh sahifa CSS keshlanadi", "max-age" in cl("10.0.8.9").get("/static/landing.css?v=1").headers.get("cache-control", ""))

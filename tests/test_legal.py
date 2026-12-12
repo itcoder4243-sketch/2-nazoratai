@@ -32,7 +32,8 @@ r = c.get("/register").text
 check("ro'yxatdan o'tishda rozilik havolalari", 'href="/terms"' in r and 'href="/privacy"' in r)
 
 s = c.get("/sitemap.xml")
-check("sitemap.xml: 4 ta ochiq sahifa", s.status_code == 200 and "xml" in s.headers["content-type"] and s.text.count("<url>") == 4
+check("sitemap.xml: 5 ta ochiq sahifa (demo bilan)", s.status_code == 200 and "xml" in s.headers["content-type"] and s.text.count("<url>") == 5
+      and "/demo</loc>" in s.text
       and "/privacy</loc>" in s.text and "/admin" not in s.text and "/t" + "<" not in s.text)
 check("robots.txt sitemap'ni ko'rsatadi", "Sitemap: " in c.get("/robots.txt").text and "/sitemap.xml" in c.get("/robots.txt").text)
 

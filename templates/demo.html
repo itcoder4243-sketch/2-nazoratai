@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Demo nazorat ishi · Nazorat</title>
+<meta name="description" content="Ro'yxatdan o'tmasdan namunaviy onlayn nazorat ishini topshirib ko'ring: taymer, variantlar, ko'chirish nazorati va avtomatik baho.">
+<meta property="og:title" content="Demo nazorat ishi — Nazorat">
+<link rel="stylesheet" href="/static/style.css?v=10">
+<style>
+body{background:#f4f6fb}
+#timer{position:sticky;top:0}
+.demo-note{background:#eef0ff;border:1px solid #c7cbff;color:#3730a3;border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:14px}
+.warn{display:none;background:#fff3bf;color:#8a5a00;border-radius:12px;padding:12px 14px;margin-bottom:14px;font-weight:600}
+.res-top{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.res-top .big{font-size:44px;font-weight:800;line-height:1}
+.cta-card{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border:0}
+.cta-card h2{margin-top:0}.cta-card p{color:#e0e0ff}
+.cta-card .btn{background:#fff;color:#4f46e5;font-weight:700;margin:4px 8px 0 0}.cta-card .btn.sec{background:rgba(255,255,255,.15);color:#fff}
+.hint{color:#6b7488;font-size:13px;margin-top:6px}
+</style></head>
+<body>
+<div id="timer"><div class="who"><span class="av">D</span><span class="nm"><b>Demo o'quvchi</b><small>namuna</small></span></div>
+<div class="pills"><span id="spill" class="pl">⚠ 0 / 3</span><b id="clock">03:00</b></div><div id="tbar"><i></i></div></div>
+<main>
+<div class="demo-note">Bu <b>namuna</b>: hech narsa saqlanmaydi. Haqiqiy nazorat ishida ham xuddi shunday ko'rinadi.
+Sinab ko'ring: boshqa oynaga o'ting yoki yorliqni almashtiring va nima bo'lishini ko'ring.</div>
+<div class="warn" id="warn"></div>
+<div id="qs"></div>
+<p><button id="finish" class="ok" style="width:100%;min-height:52px;font-size:17px">Ishni yuborish</button></p>
+</main>
+<main id="res" hidden></main>
+<script>
+(function(){
+const Q=[
+ {q:"O'zbekiston Respublikasining poytaxti qaysi shahar?",o:["Toshkent","Samarqand","Buxoro","Xiva"],c:0},
+ {q:"7 × 8 nechaga teng?",o:["56","54","64","48"],c:0},
+ {q:"Suvning kimyoviy formulasi qaysi?",o:["H₂O","CO₂","O₂","NaCl"],c:0},
+ {q:"Nazorat platformasida har o'quvchiga savollar qanday tushadi?",o:["Har kimga o'z varianti va tartibida","Hammaga bir xil tartibda","Ustoz har biriga qo'lda tanlaydi","Faqat qog'ozda"],c:0}];
+const sh=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+const L="ABCD", box=document.getElementById('qs'), ans={};
+const items=sh(Q.map((x,i)=>({...x,i,ord:sh([0,1,2,3])})));
+items.forEach((it,n)=>{
+  const d=document.createElement('div');d.className='card';
+  d.innerHTML='<div class="mut">Savol '+(n+1)+' / '+items.length+'</div><div class="q"></div><div class="opts" role="radiogroup"></div>';
+  d.querySelector('.q').textContent=it.q;
+  const op=d.querySelector('.opts');
+  it.ord.forEach((o,k)=>{const l=document.createElement('label');l.className='opt';
+    l.innerHTML='<input type="radio" name="q'+it.i+'"><b>'+L[k]+'</b><span></span>';l.querySelector('span').textContent=it.o[o];
+    l.querySelector('input').onchange=()=>{ans[it.i]=o;op.querySelectorAll('.opt').forEach(x=>x.classList.toggle('on',x===l));};
+    op.appendChild(l);});
+  if(n===0){const h=document.createElement('div');h.className='hint';h.textContent="Har o'quvchida variantlar tartibi boshqacha: sahifani yangilasangiz ham o'zgaradi.";d.appendChild(h);}
+  box.appendChild(d);});
+let strikes=0,done=false,last=0;const TOTAL=180,end=Date.now()+TOTAL*1000,$=s=>document.getElementById(s);
+function strike(){if(done)return;const now=Date.now();if(now-last<1500)return;last=now;strikes++;
+  $('spill').textContent='⚠ '+strikes+' / 3';$('spill').className='pl '+(strikes>=2?'bad':'w');
+  const w=$('warn');w.style.display='block';
+  w.textContent=strikes>=3?"⛔ Haqiqiy imtihonda shu yerda nazoratdan chetlatilardingiz va ustoz buni ko'rardi.":
+   "⚠ Siz oynadan chiqdingiz ("+strikes+" / 3). Haqiqiy imtihonda bu ustozga ko'rinadi va −10 ball jarima bo'ladi.";}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)strike();});
+addEventListener('blur',strike);
+['copy','paste','contextmenu'].forEach(ev=>document.addEventListener(ev,e=>{if(done)return;e.preventDefault();
+  const w=$('warn');w.style.display='block';w.textContent="⚠ Nusxa olish va qo'yish taqiqlangan: haqiqiy imtihonda bu ham ustozga ko'rinadi.";}));
+const iv=setInterval(()=>{const s=Math.max(0,Math.round((end-Date.now())/1000));
+  $('clock').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+  document.querySelector('#tbar i').style.width=(100-s/TOTAL*100)+'%';if(s<=0)finish();},500);
+function finish(){if(done)return;done=true;clearInterval(iv);
+  const ok=items.filter(it=>ans[it.i]===it.c).length,pct=Math.round(ok/items.length*100),fin=Math.max(0,pct-strikes*10);
+  const grade=fin>=86?5:fin>=71?4:fin>=56?3:2;
+  document.querySelector('main').hidden=true;const r=$('res');r.hidden=false;
+  let h='<div class="card"><div class="res-top"><div class="big">'+fin+' / 100</div><div><b>Baho: '+grade+'</b><div class="mut">'+ok+' / '+items.length+' to\'g\'ri'+
+    (strikes?' · oynadan chiqish: '+strikes+' (−'+strikes*10+' ball)':'')+'</div></div></div>'+
+    '<p class="mut">Haqiqiy nazorat ishida bu natija ustoz panelida avtomatik chiqadi: test qismini tekshirish shart emas.</p></div>';
+  items.forEach((it,n)=>{h+='<div class="card"><div class="mut">Savol '+(n+1)+'</div><div class="q"></div><div class="opts ro">';
+    it.ord.forEach((o,k)=>{const cls=o===it.c?' ok':(ans[it.i]===o?' no':'');h+='<div class="opt'+cls+'"><b>'+L[k]+'</b><span data-t="'+n+'-'+k+'"></span></div>';});
+    h+='</div></div>';});
+  h+='<div class="card cta-card"><h2>Shunday nazoratni o\'z o\'quvchilaringizga o\'tkazing</h2>'+
+     '<p>Savollaringizni yuklang, o\'quvchilarni qo\'shing — qolganini platforma qiladi. 7 kun bepul, karta shart emas.</p>'+
+     '{% if signup %}<a class="btn" href="/register">Bepul boshlash →</a>{% endif %}<a class="btn sec" href="/">Bosh sahifa</a></div>';
+  r.innerHTML=h;
+  r.querySelectorAll('.card .q').forEach((q,n)=>q.textContent=items[n].q);
+  r.querySelectorAll('[data-t]').forEach(s=>{const [n,k]=s.dataset.t.split('-').map(Number);s.textContent=items[n].o[items[n].ord[k]];});
+  scrollTo(0,0);}
+$('finish').onclick=finish;
+})();
+</script>
+</body></html>

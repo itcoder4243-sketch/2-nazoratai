@@ -2,28 +2,30 @@
 <html lang="uz"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Nazorat — onlayn nazorat ishi va test platformasi</title>
-<meta name="description" content="Maktab, kollej va institutlar uchun onlayn nazorat ishi: test va yozma savollar, avtomatik baholash, ko'chirishga qarshi himoya. 7 kun bepul.">
+<meta name="description" content="Maktab, kollej va institutlar uchun onlayn nazorat ishi: test va yozma savollar, avtomatik baholash, ko'chirishga qarshi himoya. 7 kun bepul, karta shart emas.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Nazorat — onlayn nazorat ishi platformasi">
 <meta property="og:description" content="Test va yozma savollar, avtomatik baholash, ko'chirishga qarshi himoya. O'quvchilar telefon yoki kompyuterdan topshiradi. 7 kun bepul sinab ko'ring.">
 <meta name="theme-color" content="#4f46e5">
 {% if site.gsc %}<meta name="google-site-verification" content="{{ site.gsc }}">{% endif %}
-<link rel="stylesheet" href="/static/landing.css?v=1"></head>
+<link rel="stylesheet" href="/static/landing.css?v=2"></head>
 <body>
 <header class="top"><div class="wrap nav">
   <a class="logo" href="/"><span class="mark">{{ ic('logo') }}</span>Nazorat</a>
-  <nav class="links"><a href="#imkoniyatlar">Imkoniyatlar</a><a href="#qanday">Qanday ishlaydi</a><a href="#narxlar">Narxlar</a><a href="#boglanish">Bog'lanish</a></nav>
-  {% if signup %}<a class="btn sm" href="/register">Bepul sinab ko'rish</a>{% endif %}
+  <nav class="links"><a href="#imkoniyatlar">Imkoniyatlar</a><a href="/demo">Demo</a><a href="#narxlar">Narxlar</a><a href="#savollar">Savollar</a></nav>
+  <a class="btn sm ghost hide-s" href="#kirish">Kirish</a>
+  {% if signup %}<a class="btn sm" href="/register">Bepul boshlash</a>{% endif %}
 </div></header>
 
 <section class="hero"><div class="wrap hgrid">
   <div class="pitch">
-    <span class="pill">Maktab · kollej · institut</span>
-    <h1>Onlayn nazorat ishi: <em>halol, tez va qog'ozsiz</em></h1>
-    <p class="lead">Savollarni bir marta yuklang. Har o'quvchiga savollar va javob variantlari o'z tartibida tushadi,
-      test o'zi baholanadi, oynadan chiqish va nusxa olish darhol ko'rinadi.</p>
-    <div class="cta">{% if signup %}<a class="btn" href="/register">7 kun bepul sinab ko'rish</a>{% endif %}
-      <a class="btn ghost" href="#qanday">Qanday ishlaydi?</a></div>
+    <span class="pill"><i class="dot"></i> Maktab · kollej · institut uchun</span>
+    <h1>Nazorat ishini o'tkazing: <em>ko'chirishsiz, qog'ozsiz va tekshirishsiz</em></h1>
+    <p class="lead">Savollarni bir marta yuklaysiz. Har o'quvchiga o'z varianti tushadi, test o'zi baholanadi,
+      boshqa oynaga o'tish va nusxa olish darhol ko'rinadi. Siz faqat natijani olasiz.</p>
+    <div class="cta">{% if signup %}<a class="btn big" href="/register">7 kun bepul boshlash →</a>{% endif %}
+      <a class="btn big ghost" href="/demo">▶ Demo'ni sinab ko'ring</a></div>
+    <ul class="trust"><li>✓ Karta shart emas</li><li>✓ 1 daqiqada ro'yxatdan o'tish</li><li>✓ O'zbek tilida</li></ul>
     {% if stats.students >= 50 %}<div class="nums">
       <div><b>{{ (stats.students // 10 * 10) }}+</b><span>o'quvchi</span></div>
       {% if stats.done >= 10 %}<div><b>{{ (stats.done // 10 * 10) }}+</b><span>topshirilgan ish</span></div>{% endif %}
@@ -44,41 +46,75 @@
   </div>
 </div></section>
 
-<section id="imkoniyatlar" class="sec"><div class="wrap">
+<!-- mahsulot ko'rinishi: haqiqiy interfeysga o'xshash, rasm emas -->
+<section class="preview"><div class="wrap">
+  <div class="stage" aria-hidden="true">
+    <div class="mock exam">
+      <div class="mbar"><span class="av">AV</span><b>Aliyev Vali</b><span class="pl w">⚠ 1 / 3</span><span class="clock">24:18</span></div>
+      <div class="mq"><small>Savol 2 / 5</small><p>O'zbekiston poytaxti qaysi shahar?</p>
+        <div class="mo"><b>A</b>Buxoro</div><div class="mo on"><b>B</b>Toshkent</div><div class="mo"><b>C</b>Samarqand</div><div class="mo"><b>D</b>Xiva</div></div>
+    </div>
+    <div class="mock float f1"><span class="fi s">{{ ic('check') }}</span><div><b>Avtomatik baholandi</b><small>Karimova D. · 87 / 100 · baho 5</small></div></div>
+    <div class="mock float f2"><span class="fi s r">⚠</span><div><b>Oynadan chiqdi</b><small>Toshev J. · 10:42 · −10 ball</small></div></div>
+    <div class="mock float f3"><span class="fi s">{{ ic('layers') }}</span><div><b>Har kimga o'z varianti</b><small>30 savol · 23 o'quvchi · takrorsiz</small></div></div>
+  </div>
+</div></section>
+
+<section class="sec"><div class="wrap">
+  <h2 class="st">Qog'ozdagi nazorat ishi bilan farqi</h2>
+  <div class="vs">
+    <div class="col bad"><h3>Qog'ozda</h3><ul>
+      <li>Variantlarni qo'lda tuzish va ko'paytirish</li><li>Qo'shnidan ko'chirish, telefondan qarash</li>
+      <li>Kechqurun soatlab tekshirish</li><li>Natijani jurnalga qo'lda ko'chirish</li></ul></div>
+    <div class="col good"><h3>Nazorat bilan</h3><ul>
+      <li>Har o'quvchiga o'z varianti avtomatik</li><li>Oynadan chiqish, nusxa, skrinshot qayd etiladi</li>
+      <li>Test o'zi baholanadi, yozmani bir sahifada tekshirasiz</li><li>Natijalar va Excel hisobot bir zumda</li></ul></div>
+  </div>
+</div></section>
+
+<section id="imkoniyatlar" class="sec alt"><div class="wrap">
   <h2 class="st">Nazorat ishi uchun kerak bo'lgan hammasi</h2>
+  <p class="sub">Hech narsa o'rnatish shart emas: ustoz ham, o'quvchi ham brauzerdan ishlaydi.</p>
   <div class="grid3">
     <div class="feat"><span class="fi">{{ ic('check') }}</span><h3>Test va yozma savollar</h3><p>A/B/C/D test avtomatik baholanadi. Yozma javoblarni siz ballaysiz, o'xshash javoblar belgilanadi.</p></div>
     <div class="feat"><span class="fi">{{ ic('logo') }}</span><h3>Ko'chirishga qarshi himoya</h3><p>Boshqa oynaga o'tish, nusxa olish, skrinshot qayd etiladi; jarima va chetlatish avtomatik.</p></div>
     <div class="feat"><span class="fi">{{ ic('layers') }}</span><h3>Har kimga o'z varianti</h3><p>Savollar bankdan tasodifiy, takrorlanmasdan tushadi; javob variantlari tartibi ham har xil.</p></div>
     <div class="feat"><span class="fi">{{ ic('upload') }}</span><h3>Excel bilan bir zumda</h3><p>Savollar va o'quvchilar ro'yxatini shablon orqali yuklang. Login-parollar o'zi yaratiladi.</p></div>
     <div class="feat"><span class="fi">{{ ic('chart') }}</span><h3>Natijalar va hisobot</h3><p>Baho, guruhlar kesimi, TOP-10 va Excel hisobot. Natijani o'quvchi siz e'lon qilganda ko'radi.</p></div>
-    <div class="feat"><span class="fi">{{ ic('clock') }}</span><h3>Telefon va kompyuterda</h3><p>Hech narsa o'rnatish shart emas. Taymer, avtomatik saqlash, internet uzilsa ham javoblar yo'qolmaydi.</p></div>
+    <div class="feat"><span class="fi">{{ ic('clock') }}</span><h3>Telefon va kompyuterda</h3><p>Taymer, avtomatik saqlash; internet uzilsa ham javoblar yo'qolmaydi.</p></div>
   </div>
 </div></section>
 
-<section id="qanday" class="sec alt"><div class="wrap">
+<section id="qanday" class="sec"><div class="wrap">
   <h2 class="st">3 qadamda birinchi nazorat ishi</h2>
   <ol class="steps">
     <li><b>Savollarni yuklang</b><span>Bittalab, Word'dan nusxalab yoki Excel shablon bilan.</span></li>
     <li><b>O'quvchilarni qo'shing</b><span>Ism va guruh yetarli. Login-parol kartochkalarini chop etib tarqating.</span></li>
-    <li><b>Natijani ko'ring</b><span>Test o'zi baholanadi, yozma javoblarni bir sahifada tekshirasiz.</span></li>
+    <li><b>Natijani oling</b><span>Test o'zi baholanadi, yozma javoblarni bir sahifada tekshirasiz.</span></li>
   </ol>
+</div></section>
+
+<section class="sec demo-band"><div class="wrap center">
+  <h2 class="st">O'quvchi ko'zi bilan sinab ko'ring</h2>
+  <p class="sub">Ro'yxatdan o'tmasdan 1 daqiqalik namunaviy nazorat ishini topshiring: taymer, variantlar, ko'chirish nazorati va avtomatik baho.</p>
+  <a class="btn big light" href="/demo">▶ Demo nazorat ishini boshlash</a>
 </div></section>
 
 <section id="narxlar" class="sec"><div class="wrap">
   <h2 class="st">Narxlar</h2>
-  <p class="sub">Har ustozga alohida obuna. Muddat tugasa ham ma'lumotlar saqlanadi.</p>
+  <p class="sub">Har ustozga alohida obuna. Avval 7 kun bepul sinab ko'ring: muddat tugasa ham ma'lumotlar saqlanadi.</p>
   <div class="plans">{% for pl in site.plans %}
     <div class="plan{{ ' hl' if pl.hl }}">{% if pl.hl %}<span class="badge">Ko'p tanlanadi</span>{% endif %}
       <h3>{{ pl.name }}</h3>
       <div class="price">{% if pl.price %}<b>{{ pl.price }}</b>{% if pl.period %}<span>/ {{ pl.period }}</span>{% endif %}{% else %}<b class="ask">Kelishilgan holda</b>{% endif %}</div>
       <ul>{% for f in pl.features %}<li>{{ f }}</li>{% endfor %}</ul>
-      {% if loop.first and signup %}<a class="btn wide" href="/register">Boshlash</a>{% else %}<a class="btn wide ghost" href="#boglanish">Bog'lanish</a>{% endif %}
+      {% if loop.first and signup %}<a class="btn wide" href="/register">Bepul boshlash</a>{% else %}<a class="btn wide ghost" href="#boglanish">Bog'lanish</a>{% endif %}
     </div>{% endfor %}</div>
 </div></section>
 
-<section class="sec alt"><div class="wrap narrow">
+<section id="savollar" class="sec alt"><div class="wrap narrow">
   <h2 class="st">Ko'p so'raladigan savollar</h2>
+  <details open><summary>Bepul sinov uchun nima kerak?</summary><p>Faqat ism, telefon va fan nomi. Karta so'ralmaydi, 1 daqiqada ro'yxatdan o'tib darhol ishlay boshlaysiz.</p></details>
   <details><summary>O'quvchilar qanday kiradi?</summary><p>Ustoz o'quvchilarni qo'shganda har biriga oddiy login va parol yaratiladi (masalan <code>karimova.nilufar</code>). Ustoz ularni kartochka qilib chop etib beradi, o'quvchi shu sahifadan kiradi.</p></details>
   <details><summary>Telefondan topshirsa bo'ladimi?</summary><p>Ha. Sahifa telefon, planshet va kompyuterda ishlaydi, hech narsa o'rnatish kerak emas.</p></details>
   <details><summary>Internet uzilib qolsa nima bo'ladi?</summary><p>Javoblar har bir necha soniyada saqlanadi. Aloqa tiklangach o'quvchi davom etadi, vaqt serverda hisoblanadi.</p></details>
@@ -87,16 +123,48 @@
 </div></section>
 
 <section id="boglanish" class="sec cta-sec"><div class="wrap narrow center">
-  <h2 class="st">Bog'lanish</h2>
-  <p class="sub">Obuna, narx yoki maktabingiz uchun ulash bo'yicha yozing.</p>
+  <h2 class="st">Keyingi nazorat ishini qog'ozsiz o'tkazing</h2>
+  <p class="sub">7 kun bepul. Savol bo'lsa, yozing: obuna, narx yoki maktabingizni ulash bo'yicha yordam beramiz.</p>
   <div class="contacts">
+    {% if signup %}<a class="btn big light" href="/register">Bepul boshlash →</a>{% endif %}
     {% if site.phone %}<a class="btn" href="tel:{{ site.phone|replace(' ', '') }}">📞 {{ site.phone }}</a>{% endif %}
     {% if site.tg %}<a class="btn" href="https://t.me/{{ site.tg }}" rel="noopener" target="_blank">✈ @{{ site.tg }}</a>{% endif %}
     {% if not site.phone and not site.tg and site.contact %}<span class="btn ghost">{{ site.contact }}</span>{% endif %}
-    {% if signup %}<a class="btn ghost" href="/register">Bepul sinab ko'rish</a>{% endif %}
   </div>
 </div></section>
 
 <footer class="foot"><div class="wrap">© {{ year() }} Nazorat · onlayn nazorat ishi platformasi ·
   <a href="/privacy">Maxfiylik siyosati</a> · <a href="/terms">Foydalanish shartlari</a></div></footer>
+
+{% if signup %}
+<!-- telefonda: birinchi ekrandan keyin pastda doimiy tugma -->
+<div class="stick" id="stick" hidden><a class="btn wide" href="/register">7 kun bepul boshlash</a><a class="btn ghost" href="/demo">Demo</a></div>
+<!-- ketish oldidan bir marta: faqat kompyuterda, sahifa yuqorisidan chiqilganda -->
+<div class="exit" id="exit" hidden role="dialog" aria-modal="true" aria-labelledby="ex-t">
+  <div class="exit-box"><button class="x" type="button" aria-label="Yopish">×</button>
+    <span class="pill"><i class="dot"></i> Ketishdan oldin</span>
+    <h2 id="ex-t">7 kun bepul sinab ko'ring</h2>
+    <p>Karta shart emas. 1 daqiqada ro'yxatdan o'tasiz va birinchi nazorat ishini bugunoq o'tkazasiz.</p>
+    <div class="cta"><a class="btn big" href="/register">Bepul boshlash →</a><a class="btn big ghost" href="/demo">Avval demo</a></div>
+  </div></div>
+{% endif %}
+{% if site.tg %}<a class="tgfab" href="https://t.me/{{ site.tg }}" rel="noopener" target="_blank" aria-label="Telegram orqali savol berish">✈<span>Savol bering</span></a>{% endif %}
+<script>
+(function(){
+  const st=document.getElementById('stick'), hero=document.querySelector('.hero');
+  if(st&&hero&&'IntersectionObserver' in window){
+    new IntersectionObserver(es=>{st.hidden=es[0].isIntersecting;},{threshold:0}).observe(hero);}
+  const ex=document.getElementById('exit'); if(!ex)return;
+  let seen=false; try{seen=sessionStorage.getItem('exit')==='1';}catch(e){}
+  function show(){if(seen)return;seen=true;try{sessionStorage.setItem('exit','1');}catch(e){}ex.hidden=false;ex.querySelector('.btn').focus();}
+  function hide(){ex.hidden=true;}
+  // faqat sichqoncha bilan (kompyuter): kursor sahifaning yuqori chetidan chiqsa; 8 soniyadan oldin emas
+  const t0=Date.now();
+  document.addEventListener('mouseout',e=>{if(!e.relatedTarget&&e.clientY<=0&&Date.now()-t0>8000&&matchMedia('(pointer:fine)').matches)show();});
+  ex.addEventListener('click',e=>{if(e.target===ex||e.target.classList.contains('x'))hide();});
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&!ex.hidden)hide();});
+  // kirish formasi bilan ishlayotgan o'quvchiga xalaqit bermasin
+  document.getElementById('lg').addEventListener('focus',()=>{seen=true;});
+})();
+</script>
 </body></html>

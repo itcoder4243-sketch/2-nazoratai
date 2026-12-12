@@ -61,6 +61,8 @@ for name, kw, msg in [("qisqa ism", dict(name="Ali"), "to'liq"), ("noto'g'ri tel
                       ("parollar mos emas", dict(password2="boshqa1234"), "mos emas"), ("rozilik yo'q", dict(agree=""), "rozilik"),
                       ("band login", dict(login="ustoz"), "Login band")]:
     check(f"rad etiladi: {name}", msg in txt(cl("10.0.6.10").post("/register", data=form(**kw))))
+check("parol takrorisiz ham qabul qilinadi (qisqa forma)", "Parol va takrori" not in txt(cl("10.0.6.11").post("/register", data=form(password2="", name="Qisqa Forma Odam", phone="+998 99 777 66 55", login="qisqa.forma"))))
+p_ = A.pconn(); p_.execute("DELETE FROM accounts WHERE phone='+998997776655'"); p_.close()
 check("rad etilgan urinishlar akkaunt yaratmadi", len(accounts()) == n0)
 
 # to'g'ri ro'yxatdan o'tish
