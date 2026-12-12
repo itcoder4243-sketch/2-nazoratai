@@ -60,10 +60,10 @@ Xohlasangiz, imtihonning boshlanish va tugash vaqtini qo'shing.</p>
   <form method="post" action="/t/backup" data-c-title="Hozir zaxira olish"
     data-c-ok="Bazaning to'liq nusxasi serverda saqlanadi|Ro'yxatdan uni kompyuteringizga yuklab olasiz"
     data-c-bad="Eng eski qo'lda olingan nusxa (10 tadan ortig'i) o'chiriladi"><button class="sm">Hozir zaxira olish</button></form></div>
-<p class="mut">Har kuni avtomatik bitta zaxira olinadi, oxirgi 14 kunniki saqlanadi. Imtihondan oldin va keyin qo'lda ham zaxira oling va kompyuteringizga yuklab qo'ying.</p>
+<p class="mut">Har kuni avtomatik bitta zaxira olinadi, oxirgi 7 kunniki siqilgan holda saqlanadi. Imtihondan oldin va keyin qo'lda ham zaxira oling va kompyuteringizga yuklab qo'ying.</p>
 {% if backups %}<div class="tbl"><table>
 <tr><th>Fayl</th><th>Turi</th><th>Vaqt</th><th>Hajmi</th><th></th></tr>
-{% for b in backups %}<tr><td><code>{{ b.name }}</code></td><td>{{ b.kind }}</td><td>{{ b.ts|dt }}</td><td>{{ b.kb }} KB</td>
+{% for b in backups %}<tr><td><code>{{ b.name|replace('.gz', '') }}</code></td><td>{{ b.kind }}</td><td>{{ b.ts|dt }}</td><td>{{ b.kb }} KB</td>
 <td><a class="btn sec sm" href="/t/backup/{{ b.name }}">Yuklab olish</a></td></tr>{% endfor %}
 </table></div>{% else %}<div class="empty">Hali zaxira yo'q. Birinchi kunlik zaxira server ishga tushgach bir necha daqiqada olinadi.</div>{% endif %}
 </section>

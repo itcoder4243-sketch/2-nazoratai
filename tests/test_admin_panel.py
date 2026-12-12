@@ -80,11 +80,16 @@ r = Ad.post("/admin/backup")
 check("qo'lda zaxira olindi va tekshirildi", r.url.path == "/admin/backups" and "yaxlitlik tekshirildi" in txt(r) and "Muammo" not in txt(r), txt(r)[:0])
 bk = A.list_backups("")
 check("asosiy baza zaxirasi bor", bk and bk[0]["kind"] == "Qo'lda")
-b = sqlite3.connect(f"file:{A.backup_dir('') / bk[0]['name']}?mode=ro", uri=True)
+import gzip, shutil, tempfile
+check("zaxira siqilgan (.db.gz)", bk[0]["name"].endswith(".db.gz"))
+plain = os.path.join(tempfile.mkdtemp(), "b.db")
+with gzip.open(A.backup_dir('') / bk[0]['name'], "rb") as z, open(plain, "wb") as o:
+    shutil.copyfileobj(z, o)
+b = sqlite3.connect(f"file:{plain}?mode=ro", uri=True)
 check("zaxirada yozuvlar soni jonli baza bilan bir xil",
       b.execute("SELECT (SELECT COUNT(*) FROM users),(SELECT COUNT(*) FROM attempts),(SELECT COUNT(*) FROM attempt_q)").fetchone()[:] == before)
 b.close()
-check("platform zaxirasi alohida papkada", any((A.BACKUP_DIR / "_platform" / "qolda").glob("platform_qolda_*.db")))
+check("platform zaxirasi alohida papkada", any((A.BACKUP_DIR / "_platform" / "qolda").glob("platform_qolda_*.db.gz")))
 check("zaxira jurnalda", "Qo'lda zaxira" in [a for a, _ in alog()])
 
 # sozlamalar o'zgarishi va chiqish jurnalda

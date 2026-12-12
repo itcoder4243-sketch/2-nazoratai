@@ -5,6 +5,7 @@ Ruxsatsiz nusxalash, tarqatish yoki tijoriy foydalanish taqiqlanadi (LICENSE ga 
 """
 import base64
 import csv
+import gzip
 import hashlib
 import hmac
 import ipaddress
@@ -13,6 +14,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import queue
 import sqlite3
 import threading
@@ -24,7 +26,7 @@ from urllib.parse import quote, urlparse
 
 from fastapi import Body, Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -55,7 +57,7 @@ TENANTS = {"": DB_PATH}
 for _f in sorted(Path(DB_PATH).parent.glob("t_*.db")):
     if re.fullmatch(r"t_[a-z0-9]{2,30}\.db", _f.name):
         TENANTS[_f.stem[2:]] = str(_f)
-BACKUP_KEEP = 14  # kunlik zaxiralardan nechtasi saqlanadi
+BACKUP_KEEP = 7  # kunlik zaxiralardan nechtasi saqlanadi (siqilgan, har bazaga)
 Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title="Nazorat ishi", docs_url=None, redoc_url=None, openapi_url=None)
@@ -2541,33 +2543,90 @@ def teacher_password(request: Request, u=Depends(require("teacher")), conn=Depen
 
 
 # ---- zaxira ----
-_BK_NAME = re.compile(r"^nazorat_(kunlik|qolda)_[0-9_-]+\.db$")
+# nusxalar gzip bilan siqiladi (.db.gz, ~5-10 barobar kichik); eski siqilmagan .db nusxalar ham taniladi
+_BK_NAME = re.compile(r"^nazorat_(kunlik|qolda)_[0-9_-]+\.db(\.gz)?$")
 
 
 def backup_dir(tenant=""):
     return BACKUP_DIR / tenant if tenant else BACKUP_DIR
 
 
+def gzip_db(src, dst):
+    """Tekshirilgan SQLite nusxani siqadi: avval vaqtinchalik faylga, ochib solishtirib, keyin joyiga. src o'chiriladi."""
+    tmp = dst.with_name(dst.name + ".tmp")
+    with open(src, "rb") as fi, gzip.open(tmp, "wb", compresslevel=6) as fo:
+        shutil.copyfileobj(fi, fo, 1 << 20)
+    with gzip.open(tmp, "rb") as fz, open(src, "rb") as fi:  # siqilgan nusxa aslidan bayt-bayt farq qilmasin
+        while True:
+            a, b = fz.read(1 << 20), fi.read(1 << 20)
+            if a != b:
+                tmp.unlink(missing_ok=True)
+                raise RuntimeError(f"siqilgan nusxa mos kelmadi: {dst.name}")
+            if not a:
+                break
+    os.replace(tmp, dst)
+    Path(src).unlink(missing_ok=True)
+
+
+def prune(bdir, prefix, keep):
+    """Eng yangi `keep` tasi qoladi (siqilgan va siqilmaganlar birga sanaladi, sana bo'yicha). Vaqtinchalik fayllarga tegmaydi."""
+    rx = re.compile(re.escape(prefix) + r"[0-9_-]+\.db(\.gz)?")
+    files = sorted((f for f in bdir.glob(prefix + "*") if rx.fullmatch(f.name)), key=lambda f: f.name.removesuffix(".gz"))
+    for old in files[:-keep] if keep else []:
+        old.unlink(missing_ok=True)
+
+
 def make_backup(kind="qolda", tenant=""):
-    """SQLite backup API: ishlayotgan bazaning izchil nusxasi (yozuvchilarni to'xtatmaydi)."""
+    """SQLite backup API: ishlayotgan bazaning izchil nusxasi (yozuvchilarni to'xtatmaydi), yaxlitligi tekshirilib siqiladi."""
     bdir = backup_dir(tenant)
     bdir.mkdir(parents=True, exist_ok=True)
     stamp = fmt_ts(time.time(), "%Y-%m-%d" if kind == "kunlik" else "%Y-%m-%d_%H-%M-%S")
-    dst = bdir / f"nazorat_{kind}_{stamp}.db"
-    tmp = dst.with_suffix(".tmp")
+    dst = bdir / f"nazorat_{kind}_{stamp}.db.gz"
+    tmp = bdir / f"nazorat_{kind}_{stamp}.tmp"
     src = connect(tenant)
     out = sqlite3.connect(str(tmp))
     try:
         src.backup(out)
         out.execute("PRAGMA journal_mode=DELETE")
+        ok = out.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     finally:
         out.close()
         src.close()
-    os.replace(tmp, dst)
+    if not ok:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"zaxira yaxlitligi buzilgan: {tenant or 'asosiy'}")
+    gzip_db(tmp, dst)
     for k, keep in (("kunlik", BACKUP_KEEP), ("qolda", 10)):
-        for old in sorted(bdir.glob(f"nazorat_{k}_*.db"))[:-keep]:
-            old.unlink(missing_ok=True)
+        prune(bdir, f"nazorat_{k}_", keep)
     return dst.name
+
+
+def platform_copy(dst):
+    """Akkauntlar bazasining izchil nusxasi, yaxlitligi tekshirilib siqiladi (dst: ....db.gz)."""
+    tmp = dst.with_name(dst.name.removesuffix(".gz").removesuffix(".db") + ".tmp")
+    src, out = sqlite3.connect(PLATFORM_DB, timeout=30), sqlite3.connect(str(tmp))
+    try:
+        src.backup(out)
+        ok = out.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        out.close()
+        src.close()
+    if not ok:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("platform zaxirasi yaxlitligi buzilgan")
+    gzip_db(tmp, dst)
+
+
+def compress_old_backups():
+    """Bir martalik: oldin siqilmasdan saqlangan .db nusxalarni siqadi (mazmuni o'zgarmaydi)."""
+    n = 0
+    for f in list(BACKUP_DIR.rglob("*.db")):
+        if _BK_NAME.match(f.name) or re.fullmatch(r"platform_(qolda_)?[0-9_-]+\.db", f.name):
+            gz = f.with_name(f.name + ".gz")
+            if not gz.exists():
+                gzip_db(f, gz)
+                n += 1
+    return n
 
 
 def list_backups(tenant=""):
@@ -2587,35 +2646,42 @@ def backup_loop():
     except ImportError:
         fcntl = None
     time.sleep(20)
+    old_done = False
     while True:
         try:
             refresh_tenants()
+            BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+            if not old_done:  # ilova ishga tushganda bir marta: eski siqilmagan nusxalar
+                with open(BACKUP_DIR / ".lock", "w") as lock:
+                    if fcntl:
+                        fcntl.flock(lock, fcntl.LOCK_EX)
+                    n = compress_old_backups()
+                    for t in list(TENANTS):
+                        for k, keep in (("kunlik", BACKUP_KEEP), ("qolda", 10)):
+                            prune(backup_dir(t), f"nazorat_{k}_", keep)
+                    prune(BACKUP_DIR / "_platform", "platform_", BACKUP_KEEP)
+                    if n:
+                        print(f"[nazorat] eski zaxiralar siqildi: {n} ta", flush=True)
+                old_done = True
+            day = fmt_ts(time.time(), '%Y-%m-%d')
             for t in list(TENANTS):
-                today = backup_dir(t) / f"nazorat_kunlik_{fmt_ts(time.time(), '%Y-%m-%d')}.db"
-                if not today.exists():
-                    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+                today = backup_dir(t) / f"nazorat_kunlik_{day}.db"
+                if not (today.exists() or today.with_name(today.name + ".gz").exists()):
                     with open(BACKUP_DIR / ".lock", "w") as lock:
                         if fcntl:
                             fcntl.flock(lock, fcntl.LOCK_EX)
-                        if not today.exists():
+                        if not (today.exists() or today.with_name(today.name + ".gz").exists()):
                             print("[nazorat] kunlik zaxira:", t or "asosiy", make_backup("kunlik", t), flush=True)
             pdir = BACKUP_DIR / "_platform"  # akkauntlar va obunalar ro'yxati
-            pday = pdir / f"platform_{fmt_ts(time.time(), '%Y-%m-%d')}.db"
-            if not pday.exists():
+            pday = pdir / f"platform_{day}.db.gz"
+            if not (pday.exists() or (pdir / f"platform_{day}.db").exists()):
                 pdir.mkdir(parents=True, exist_ok=True)
                 with open(BACKUP_DIR / ".lock", "w") as lock:
                     if fcntl:
                         fcntl.flock(lock, fcntl.LOCK_EX)
-                    if not pday.exists():
-                        src, out = sqlite3.connect(PLATFORM_DB, timeout=30), sqlite3.connect(str(pday.with_suffix(".tmp")))
-                        try:
-                            src.backup(out)
-                        finally:
-                            out.close()
-                            src.close()
-                        os.replace(pday.with_suffix(".tmp"), pday)
-                        for old in sorted(pdir.glob("platform_*.db"))[:-BACKUP_KEEP]:
-                            old.unlink(missing_ok=True)
+                    if not (pday.exists() or (pdir / f"platform_{day}.db").exists()):
+                        platform_copy(pday)
+                        prune(pdir, "platform_", BACKUP_KEEP)
                         clean_trials()  # kuniga bir marta, zaxiradan keyin
         except Exception as e:  # zaxira xatosi ilovani to'xtatmasin
             print("[nazorat] zaxira xatosi:", e, flush=True)
@@ -2633,6 +2699,13 @@ def teacher_backup_file(name: str, request: Request, u=Depends(require("teacher"
     f = backup_dir(tenant_of(request)) / name
     if not _BK_NAME.match(name) or not f.is_file():
         return back("/t/settings#backup", "Zaxira fayli topilmadi")
+    if name.endswith(".gz"):  # ustoz odatdagidek ochiladigan .db faylni oladi
+        def stream():
+            with gzip.open(f, "rb") as z:
+                while chunk := z.read(1 << 20):
+                    yield chunk
+        return StreamingResponse(stream(), media_type="application/octet-stream",
+                                 headers={"content-disposition": f'attachment; filename="{name[:-3]}"'})
     return FileResponse(f, media_type="application/octet-stream", filename=name)
 
 
@@ -3304,7 +3377,8 @@ def backup_overview():
             out.append({"key": t, "teacher": names.get(t, "—"), "n": len(bk), "last": bk[0] if bk else None, "daily": daily,
                         "kb": sum(b["kb"] for b in bk)})
     pdir = BACKUP_DIR / "_platform"
-    plat = sorted([f for f in pdir.rglob("platform_*.db")], key=lambda f: f.stat().st_mtime, reverse=True) if pdir.is_dir() else []
+    plat = sorted([f for f in pdir.rglob("platform_*") if re.fullmatch(r"platform_(qolda_)?[0-9_-]+\.db(\.gz)?", f.name)],
+                  key=lambda f: f.stat().st_mtime, reverse=True) if pdir.is_dir() else []
     return out, [{"name": f.name, "kb": max(1, f.stat().st_size // 1024), "ts": int(f.stat().st_mtime)} for f in plat[:5]], len(plat)
 
 
@@ -3323,31 +3397,16 @@ def admin_backup_now(request: Request, _=Depends(require_admin)):
         if not live(t):
             continue
         try:
-            name = make_backup("qolda", t)
-            b = sqlite3.connect(f"file:{backup_dir(t) / name}?mode=ro", uri=True)
-            try:
-                good = b.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-            finally:
-                b.close()
-            ok += good
-            if not good:
-                bad.append(t or "asosiy")
-        except (sqlite3.Error, OSError) as e:
+            make_backup("qolda", t)  # nusxaning yaxlitligi siqishdan oldin tekshiriladi
+            ok += 1
+        except (sqlite3.Error, OSError, RuntimeError) as e:
             bad.append(f"{t or 'asosiy'} ({e})")
     try:  # akkauntlar bazasi: alohida papkada, kunlik zaxiralar hisobiga ta'sir qilmaydi
         qdir = BACKUP_DIR / "_platform" / "qolda"
         qdir.mkdir(parents=True, exist_ok=True)
-        dst = qdir / f"platform_qolda_{fmt_ts(time.time(), '%Y-%m-%d_%H-%M-%S')}.db"
-        src, out = sqlite3.connect(PLATFORM_DB, timeout=30), sqlite3.connect(str(dst.with_suffix(".tmp")))
-        try:
-            src.backup(out)
-        finally:
-            out.close()
-            src.close()
-        os.replace(dst.with_suffix(".tmp"), dst)
-        for old in sorted(qdir.glob("platform_qolda_*.db"))[:-10]:
-            old.unlink(missing_ok=True)
-    except (sqlite3.Error, OSError) as e:
+        platform_copy(qdir / f"platform_qolda_{fmt_ts(time.time(), '%Y-%m-%d_%H-%M-%S')}.db.gz")
+        prune(qdir, "platform_qolda_", 10)
+    except (sqlite3.Error, OSError, RuntimeError) as e:
         bad.append(f"platform ({e})")
     msg = f"Zaxira olindi: {ok} ta baza, yaxlitlik tekshirildi" + (f". Muammo: {', '.join(bad)}" if bad else "")
     alog("Qo'lda zaxira", msg, client_ip(request))
