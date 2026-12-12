@@ -120,6 +120,14 @@ class Security:
             q = scope.get("query_string", b"").decode("latin-1")
             await Response(status_code=308, headers={"location": f"https://{canon}{path}" + (f"?{q}" if q else "")})(scope, receive, send)
             return
+        method = scope.get("method", "GET")
+        if method not in ("GET", "HEAD", "OPTIONS") and cross_origin(hdrs, host):
+            # SameSite=lax *.kodx.uz subdomenlaridan kelgan formani to'smaydi: manba shu sayt bo'lishi shart
+            await Response("Boshqa saytdan yuborilgan so'rov rad etildi", status_code=403)(scope, receive, send)
+            return
+        head = method == "HEAD"
+        if head:  # monitorlar va qidiruv tizimlari: GET javobining sarlavhalari, tanasiz
+            scope = dict(scope, method="GET")
         limit = body_limit(path)
         try:
             clen = int(hdrs.get(b"content-length", b"0") or 0)
@@ -151,6 +159,8 @@ class Security:
                 if not path.startswith("/static/") and b"cache-control" not in names:
                     h.append((b"cache-control", b"no-store"))  # umumiy kompyuterda parol/natija keshda qolmasin
                 msg["headers"] = h
+            elif head and msg["type"] == "http.response.body":
+                msg = dict(msg, body=b"")
             await send(msg)
         try:
             await self.app(scope, receive2, send2)
@@ -161,6 +171,14 @@ class Security:
 
 class TooLarge(Exception):
     pass
+
+
+def cross_origin(hdrs, host):
+    """Brauzer aytgan manba boshqa sayt bo'lsa True. Origin yo'q bo'lsa (eski brauzer, curl, testlar) Sec-Fetch-Site'ga qaraladi."""
+    o = hdrs.get(b"origin", b"").decode("latin-1").strip()
+    if o and o != "null":
+        return urlparse(o).hostname != host
+    return hdrs.get(b"sec-fetch-site", b"").decode("latin-1") in ("cross-site", "same-site")
 
 
 app.add_middleware(Security)
@@ -330,7 +348,7 @@ def add_linked_tenant(key, grp, title, src=""):
     migrate(key)
     s, d = connect(src), connect(key)
     try:
-        d.execute("BEGIN")
+        d.execute("BEGIN IMMEDIATE")
         n = 0
         for r in s.execute("SELECT * FROM users WHERE role='teacher' OR (role='student' AND grp=?) ORDER BY id", (grp,)):
             d.execute("INSERT INTO users(role,name,login,salt,pw_hash,pw_plain,grp) VALUES(?,?,?,?,?,?,?)",
@@ -1029,7 +1047,7 @@ def login(request: Request, login: str = Form(...), password: str = Form(...), c
 
 def start_session(conn, u, now, dest=None, relog=False):
     tok = secrets.token_urlsafe(32)
-    conn.execute("BEGIN")
+    conn.execute("BEGIN IMMEDIATE")
     # imtihon ketayotganda yana login qilindi (boshqa qurilma yoki brauzer bo'lishi mumkin): ustozga belgi, jarima emas
     if relog and u["role"] == "student" and conn.execute(
             "SELECT 1 FROM sessions WHERE user_id=? AND created>=?", (u["id"], int(now) - SESSION_TTL)).fetchone():
@@ -1294,7 +1312,7 @@ def api_save(data: dict = Body(...), u=Depends(require("student")), conn=Depends
     events = [e for e in (data.get("v") or [])[:20] if isinstance(e, dict)]
     now = int(time.time())
     disq = False
-    conn.execute("BEGIN")
+    conn.execute("BEGIN IMMEDIATE")
     try:
         # signal: sahifa har 10 s da saqlash yuboradi; uzoq tanaffus ustozga belgilanadi
         if att["last_seen"] and now - att["last_seen"] > SIGNAL_GAP:
@@ -2050,7 +2068,7 @@ def teacher_students_copy(u=Depends(require("teacher")), conn=Depends(get_db), s
         unpool(c)
     have = {r[0] for r in conn.execute("SELECT login FROM users")}
     n = 0
-    conn.execute("BEGIN")
+    conn.execute("BEGIN IMMEDIATE")
     for r in rows:
         if r["login"] in have:
             continue
@@ -2127,7 +2145,7 @@ def add_subject(src, teacher, title, groups=()):
     groups = [g for g in groups if g]
 
     def fill(d):
-        d.execute("BEGIN")
+        d.execute("BEGIN IMMEDIATE")
         d.execute("INSERT INTO users(role,name,login,salt,pw_hash,pw_plain) VALUES('teacher',?,?,?,?,NULL)",
                   (teacher["name"], teacher["login"], teacher["salt"], teacher["pw_hash"]))
         if groups:
@@ -2488,7 +2506,7 @@ def teacher_window(u=Depends(require("teacher")), conn=Depends(get_db),
         return back("/t/settings#window", "Sana yoki vaqt noto'g'ri kiritildi")
     if o and c and c <= o:
         return back("/t/settings#window", "Yopilish vaqti ochilish vaqtidan keyin bo'lishi kerak")
-    conn.execute("BEGIN")
+    conn.execute("BEGIN IMMEDIATE")
     conn.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('open_at',?)", (str(o),))
     conn.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('close_at',?)", (str(c),))
     cut = 0
@@ -2514,7 +2532,7 @@ def teacher_password(request: Request, u=Depends(require("teacher")), conn=Depen
         return back("/t/settings#security", "Parol kamida 8 belgi bo'lsin va harf hamda raqamdan iborat bo'lsin")
     salt = secrets.token_hex(16)
     sync_pw(conn, u, salt, hash_pw(new, salt), None)
-    conn.execute("BEGIN")
+    conn.execute("BEGIN IMMEDIATE")
     conn.execute("UPDATE users SET salt=?, pw_hash=?, pw_plain=NULL WHERE id=?", (salt, hash_pw(new, salt), u["id"]))
     # boshqa qurilmalardagi ustoz sessiyalari yopiladi, joriy sessiya qoladi
     conn.execute("DELETE FROM sessions WHERE user_id=? AND token<>?", (u["id"], request.cookies.get("sid", "")))
