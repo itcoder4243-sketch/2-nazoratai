@@ -26,7 +26,8 @@
 <div><label for="pw">Parol</label><input id="pw" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="kamida 8 belgi"></div>
 <div><label for="pw2">Parol takrori</label><input id="pw2" name="password2" type="password" required minlength="8" autocomplete="new-password"></div>
 </div>
-<label class="agree"><input type="checkbox" name="agree" value="1" required> Ma'lumotlarim faqat shu platformada nazorat ishlarini o'tkazish uchun ishlatilishiga roziman</label>
+<label class="agree"><input type="checkbox" name="agree" value="1" required> <span><a href="/terms" target="_blank" rel="noopener">Foydalanish shartlari</a> va
+  <a href="/privacy" target="_blank" rel="noopener">Maxfiylik siyosati</a> bilan tanishdim va roziman</span></label>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 <p><button style="width:100%">Ro'yxatdan o'tish va kirish</button></p>
 </form>

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{ 'Maxfiylik siyosati' if kind == 'privacy' else 'Foydalanish shartlari' }} · Nazorat</title>
+<meta name="description" content="{{ 'Nazorat platformasi qanday ma\'lumot yig\'adi, qayerda va qancha saqlaydi' if kind == 'privacy' else 'Nazorat platformasidan foydalanish shartlari' }}">
+<link rel="stylesheet" href="/static/landing.css?v=1"></head>
+<body>
+<header class="top"><div class="wrap nav">
+  <a class="logo" href="/"><span class="mark">✓</span>Nazorat</a>
+  <nav class="links"><a href="/privacy">Maxfiylik siyosati</a><a href="/terms">Foydalanish shartlari</a></nav>
+  <a class="btn sm ghost" href="/">Bosh sahifa</a>
+</div></header>
+<main class="sec"><div class="wrap narrow legal">
+{% if kind == 'privacy' %}
+<h1>Maxfiylik siyosati</h1>
+<p class="mut">Kuchga kirgan sana: {{ updated }}</p>
+<p>Ushbu hujjat «Nazorat» onlayn nazorat ishi platformasi (keyingi o'rinlarda — Platforma) qanday shaxsiy ma'lumotlarni yig'ishi,
+nima uchun ishlatishi, qayerda va qancha muddat saqlashini tushuntiradi.</p>
+
+<h2>1. Qanday ma'lumot yig'iladi</h2>
+<h3>Ustozlar (o'qituvchilar)</h3>
+<ul><li>F.I.Sh., telefon raqami, fan nomi, muassasa nomi (ixtiyoriy);</li>
+<li>login va parol (parol ochiq holda saqlanmaydi, faqat qaytarib bo'lmaydigan xesh ko'rinishida);</li>
+<li>kirish va ro'yxatdan o'tish urinishlari vaqtida IP manzil (xavfsizlik va botlarga qarshi himoya uchun).</li></ul>
+<h3>O'quvchilar (talabalar)</h3>
+<ul><li>ustoz kiritgan F.I.Sh. va guruh, login va parol (parol ustoz chop etib berishi uchun shifrlangan holda saqlanadi);</li>
+<li>nazorat ishidagi javoblar, ball, baho va ustoz izohlari;</li>
+<li>imtihon jarayoni ma'lumotlari: boshlash va topshirish vaqti; boshqa oyna yoki ilovaga o'tish, to'liq ekrandan chiqish,
+nusxa olish, qo'yish va skrinshot urinishlari; sahifaning aloqa signali; javob matni uzunligining vaqt bo'yicha o'zgarishi
+(yozish tezligi statistikasi); IP manzil.</li></ul>
+<h3>Yig'ilmaydigan ma'lumotlar</h3>
+<p>Platforma <b>biometrik ma'lumot</b> (yuz tasviri, barmoq izi, ovoz), kamera, mikrofon va joylashuv ma'lumotlarini <b>yig'maydi</b>.
+Reklama, tashqi analitika, sessiya yozuvi yoki boshqa uchinchi tomon kuzatuv xizmatlari ishlatilmaydi.
+Shriftlar va barcha fayllar Platformaning o'z serveridan yuklanadi.</p>
+
+<h2>2. Ma'lumotlar nima uchun ishlatiladi</h2>
+<ul><li>nazorat ishlarini o'tkazish, javoblarni saqlash va baholash;</li>
+<li>imtihonning halolligini nazorat qilish: qoidabuzarliklar ustozga ko'rsatiladi, belgilangan holatlarda jarima yoki chetlatish qo'llanadi
+(qoidalar o'quvchiga imtihon boshlanishidan oldin ko'rsatiladi);</li>
+<li>ustoz akkaunti, obuna muddati va chegaralarini boshqarish;</li>
+<li>xavfsizlik: parolni taxmin qilish, botlar va spam akkauntlarga qarshi himoya.</li></ul>
+<p>Ma'lumotlar reklama uchun ishlatilmaydi va sotilmaydi.</p>
+
+<h2>3. Cookie fayllar</h2>
+<p>Platforma faqat ishlashi uchun <b>zarur</b> cookie fayllardan foydalanadi: tizimga kirganingizni eslab qolish uchun sessiya cookie'si
+(12 soatgacha) va qaysi fanga kirganingizni bildiruvchi cookie. Ular boshqa saytlarga yuborilmaydi va reklama yoki kuzatuv uchun ishlatilmaydi.
+Shuning uchun alohida rozilik banneri ko'rsatilmaydi.</p>
+
+<h2>4. Kim ko'radi</h2>
+<ul><li><b>Ustoz</b> faqat o'zi qo'shgan o'quvchilar va o'z fanlari ma'lumotlarini ko'radi; har bir ustozning ma'lumotlari alohida saqlanadi;</li>
+<li><b>o'quvchi</b> faqat o'z natijasini, ustoz e'lon qilgandan keyin ko'radi;</li>
+<li><b>Platforma administratori</b> ustoz akkauntlarini, obuna va foydalanish statistikasini ko'radi, texnik xizmat ko'rsatish uchun zarur hollarda ma'lumotlarga kirishi mumkin.</li></ul>
+<p>Ma'lumotlar uchinchi shaxslarga berilmaydi, qonunda belgilangan hollar bundan mustasno.</p>
+
+<h2>5. Qayerda va qancha saqlanadi</h2>
+<p>Ma'lumotlar Platforma joylashgan bulut serverida (Railway xizmati, serverlar AQSh hududida) saqlanadi;
+saytga ulanish HTTPS orqali shifrlanadi.</p>
+<ul><li>ustoz va o'quvchi ma'lumotlari akkaunt faol bo'lgan va obuna muddati tugaganidan keyin ham, ustoz yoki administrator o'chirmaguncha saqlanadi;</li>
+<li>muddati tugaganidan keyin 30 kun davomida umuman ishlatilmagan (o'quvchi va savol qo'shilmagan) sinov akkauntlari avtomatik o'chiriladi;</li>
+<li>kunlik avtomatik zaxira nusxalar 14 kungacha, ustoz qo'lda olgan zaxiralar esa oxirgi 10 tasi saqlanadi;</li>
+<li>kirish urinishlari jurnali 1 soatgacha, ro'yxatdan o'tish urinishlari 30 kungacha saqlanadi.</li></ul>
+
+<h2>6. Voyaga yetmaganlar</h2>
+<p>O'quvchilarni Platformaga ustoz yoki ta'lim muassasasi qo'shadi; o'quvchilar o'zlari ro'yxatdan o'tmaydi.
+Voyaga yetmagan o'quvchilar ma'lumotlarini kiritish uchun ota-ona yoki qonuniy vakil roziligi va boshqa qonuniy asoslarni ta'minlash
+ma'lumotni kiritgan ustoz yoki muassasa zimmasida. Platforma faqat zarur minimal ma'lumotlarni (F.I.Sh. va guruh) so'raydi.</p>
+
+<h2>7. Sizning huquqlaringiz</h2>
+<p>Siz o'zingiz haqingizdagi ma'lumotlarni ko'rish, tuzatish yoki o'chirishni so'rashingiz mumkin. O'quvchilar buni avvalo o'z ustozi orqali,
+ustozlar esa administrator orqali qiladi. O'chirilgan ma'lumotlar kunlik zaxira nusxalardan 14 kun ichida yo'qoladi;
+qo'lda olingan zaxiralarni ustoz yoki administrator o'chiradi.</p>
+
+<h2>8. Xavfsizlik</h2>
+<p>Parollar xeshlangan yoki shifrlangan holda saqlanadi; kirish urinishlari cheklanadi; boshqa saytlardan yuborilgan so'rovlar rad etiladi;
+har bir ustozning ma'lumotlari alohida bazada saqlanadi va muntazam zaxiralanadi.</p>
+
+<h2>9. O'zgarishlar</h2>
+<p>Siyosat o'zgarsa, yangi matn shu sahifada yangi sana bilan e'lon qilinadi.</p>
+{% else %}
+<h1>Foydalanish shartlari</h1>
+<p class="mut">Kuchga kirgan sana: {{ updated }}</p>
+<p>Platformadan foydalanib, siz ushbu shartlarga va <a href="/privacy">Maxfiylik siyosati</a>ga rozilik bildirasiz.</p>
+
+<h2>1. Xizmat</h2>
+<p>«Nazorat» — ustozlar uchun onlayn nazorat ishi o'tkazish platformasi: savollar banki (test va yozma), o'quvchilarni qo'shish,
+imtihon o'tkazish, halollik nazorati, baholash va hisobotlar.</p>
+
+<h2>2. Akkaunt</h2>
+<ul><li>Ustoz akkauntini administrator yaratadi yoki ustoz saytda o'zi ro'yxatdan o'tadi. Ma'lumotlar to'g'ri kiritilishi kerak.</li>
+<li>Login va parolni boshqalarga bermang; akkauntingizdagi harakatlar uchun o'zingiz javob berasiz.</li>
+<li>O'quvchi login-parollari ustoz tomonidan yaratiladi va o'quvchilarga ustoz tarqatadi.</li></ul>
+
+<h2>3. Bepul sinov va obuna</h2>
+<ul><li>O'zi ro'yxatdan o'tgan ustozga bepul sinov muddati beriladi; sinovda o'quvchilar va fanlar soni cheklangan. Bitta telefon raqamiga bitta sinov beriladi.</li>
+<li>Sinovdan keyin foydalanish oylik obuna asosida davom etadi. Obuna narxi va chegaralar bosh sahifada yoki administrator bilan kelishilgan holda belgilanadi.
+To'lov avtomatik yechib olinmaydi: har bir muddat administrator orqali uzaytiriladi.</li>
+<li>Obuna muddati tugasa yoki akkaunt bloklansa, ma'lumotlar saqlanib qoladi, ustoz natijalar va login-parollarni yuklab ola oladi,
+lekin o'quvchilar yangi nazorat ishini boshlay olmaydi.</li>
+<li>To'lovni qaytarish bilan bog'liq masalalar administrator bilan alohida kelishiladi.</li></ul>
+
+<h2>4. Ustozning majburiyatlari</h2>
+<ul><li>O'quvchilar ma'lumotlarini qonuniy asosda kiritish, voyaga yetmaganlar uchun ota-ona yoki muassasa roziligini ta'minlash;</li>
+<li>o'quvchilarni imtihon qoidalari va nazorat qilinadigan harakatlar bilan oldindan tanishtirish;</li>
+<li>o'zi yuklagan savollar va materiallar uchun javobgar bo'lish: begona mualliflik huquqi bilan himoyalangan materialni ruxsatsiz joylamaslik;</li>
+<li>baho va natijalar bo'yicha yakuniy qarorni o'zi qabul qilish: avtomatik baholash va qoidabuzarlik belgilari ustozga yordam vositasi hisoblanadi.</li></ul>
+
+<h2>5. O'quvchining majburiyatlari</h2>
+<ul><li>Nazorat ishini mustaqil topshirish, login va parolni boshqalarga bermaslik;</li>
+<li>imtihon vaqtida boshqa oyna yoki ilovaga o'tish, nusxa olish va skrinshot urinishlari qayd etilishi va ustozga ko'rsatilishini bilish.</li></ul>
+
+<h2>6. Taqiqlanadi</h2>
+<ul><li>Platformani buzishga, boshqa birovning akkauntiga kirishga, xavfsizlik cheklovlarini chetlab o'tishga urinish;</li>
+<li>avtomatlashtirilgan dasturlar (botlar) bilan ro'yxatdan o'tish yoki ortiqcha yuklama berish;</li>
+<li>noqonuniy, haqoratli yoki zararli kontent joylash.</li></ul>
+<p>Bu shartlar buzilsa, akkaunt ogohlantirishsiz bloklanishi mumkin.</p>
+
+<h2>7. Mualliflik huquqi</h2>
+<p>Ustoz yuklagan savollar ustozning o'ziga tegishli bo'lib qoladi. Platformadagi biror material sizning huquqingizni buzayotgan bo'lsa,
+quyidagi manzilga yozing: material tekshirilib, asosli bo'lsa olib tashlanadi.</p>
+
+<h2>8. Javobgarlik</h2>
+<p>Platforma «boricha» taqdim etiladi. Uzluksiz ishlashi uchun choralar ko'riladi: muntazam zaxira, monitoring, xavfsizlik cheklovlari.
+Ammo internet, xosting yoki boshqa uchinchi tomon nosozliklari sababli bo'ladigan vaqtinchalik uzilishlar uchun Platforma javobgar emas.
+Imkon qadar tez tiklanadi; kerak bo'lsa ustoz o'quvchiga qayta topshirishga ruxsat bera oladi.</p>
+
+<h2>9. O'zgarishlar</h2>
+<p>Shartlar o'zgarsa, yangi matn shu sahifada yangi sana bilan e'lon qilinadi. O'zgarishdan keyin foydalanishda davom etish yangi shartlarga rozilik hisoblanadi.</p>
+{% endif %}
+
+<h2>Bog'lanish</h2>
+<p>{% if site.phone %}Telefon: <a href="tel:{{ site.phone|replace(' ', '') }}">{{ site.phone }}</a><br>{% endif %}
+{% if site.tg %}Telegram: <a href="https://t.me/{{ site.tg }}" rel="noopener" target="_blank">@{{ site.tg }}</a><br>{% endif %}
+{% if not site.phone and not site.tg %}{{ site.contact or "Bosh sahifadagi «Bog'lanish» bo'limi orqali." }}{% endif %}</p>
+</div></main>
+<footer class="foot"><div class="wrap">© {{ year() }} Nazorat · <a href="/privacy">Maxfiylik siyosati</a> · <a href="/terms">Foydalanish shartlari</a></div></footer>
+<style>.legal h1{font-size:34px;margin:0 0 6px}.legal h2{font-size:21px;margin:30px 0 8px}.legal h3{font-size:17px;margin:16px 0 4px}
+.legal p,.legal li{color:#2b3245}.legal ul{padding-left:22px}.legal li{margin:4px 0}.legal .mut{margin:0 0 18px}</style>
+</body></html>

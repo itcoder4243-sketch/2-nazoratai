@@ -3094,7 +3094,9 @@ def site_cfg():
     except ValueError:
         plans = DEFAULT_PLANS
     tg = (v.get("contact_tg") or "").strip().lstrip("@")
+    gsc = (v.get("gsc_verify") or "").strip()
     cfg = {"phone": (v.get("contact_phone") or "").strip(), "tg": tg if re.fullmatch(r"[A-Za-z0-9_]{4,40}", tg) else "",
+           "gsc": gsc if re.fullmatch(r"[A-Za-z0-9_-]{10,100}", gsc) else "",
            "plans": plans, "contact": ADMIN_CONTACT}
     _site.update(t=time.time(), v=cfg)
     return cfg
@@ -3124,9 +3126,32 @@ def platform_stats():
     return st
 
 
+LEGAL_UPDATED = "2026-yil 12-dekabr"  # Maxfiylik siyosati va Foydalanish shartlari kuchga kirgan sana
+PUBLIC_PAGES = ("/", "/register", "/privacy", "/terms")
+
+
 @app.get("/robots.txt")
-def robots():
-    return Response("User-agent: *\nDisallow: /admin\nDisallow: /t\nDisallow: /s\nDisallow: /api\nAllow: /\n", media_type="text/plain")
+def robots(request: Request):
+    return Response("User-agent: *\nDisallow: /admin\nDisallow: /t\nDisallow: /s\nDisallow: /api\nAllow: /\n"
+                    f"Sitemap: {site_url(request)}/sitemap.xml\n", media_type="text/plain")
+
+
+@app.get("/sitemap.xml")
+def sitemap(request: Request):
+    site = site_url(request)
+    urls = "".join(f"<url><loc>{site}{p}</loc></url>" for p in PUBLIC_PAGES if p != "/register" or SIGNUP_ON)
+    return Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                    + urls + "</urlset>", media_type="application/xml")
+
+
+@app.get("/privacy")
+def privacy_page(request: Request):
+    return render(request, "legal.html", kind="privacy", site=site_cfg(), updated=LEGAL_UPDATED)
+
+
+@app.get("/terms")
+def terms_page(request: Request):
+    return render(request, "legal.html", kind="terms", site=site_cfg(), updated=LEGAL_UPDATED)
 
 
 @app.get("/admin/site")
@@ -3148,10 +3173,16 @@ async def admin_site(request: Request, _=Depends(require_admin)):
     tg = str(form.get("contact_tg", "")).strip().lstrip("@")[:40]
     if tg and not re.fullmatch(r"[A-Za-z0-9_]{4,40}", tg):
         return back("/admin/site", "Telegram nomi noto'g'ri (masalan: nazorat_admin)")
+    gsc = str(form.get("gsc_verify", "")).strip()
+    m = re.search(r'content=["\']([^"\']+)["\']', gsc)  # butun <meta ...> tegi qo'yilgan bo'lsa ham
+    gsc = (m.group(1) if m else gsc).strip()[:100]
+    if gsc and not re.fullmatch(r"[A-Za-z0-9_-]{10,100}", gsc):
+        return back("/admin/site", "Search Console kodi noto'g'ri (Google bergan HTML teg yoki uning content qiymati)")
     p = pconn()
     try:
         for k, v in (("plans", json.dumps(plans or DEFAULT_PLANS, ensure_ascii=False)),
-                     ("contact_phone", " ".join(str(form.get("contact_phone", "")).split())[:40]), ("contact_tg", tg)):
+                     ("contact_phone", " ".join(str(form.get("contact_phone", "")).split())[:40]), ("contact_tg", tg),
+                     ("gsc_verify", gsc)):
             p.execute("INSERT OR REPLACE INTO psettings(key, value) VALUES(?,?)", (k, v))
     finally:
         p.close()

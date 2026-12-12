@@ -9,7 +9,11 @@
 <div class="row tight">
 <div><label>Telefon</label><input name="contact_phone" value="{{ cfg.phone }}" placeholder="+998 90 123 45 67"></div>
 <div><label>Telegram (@siz)</label><input name="contact_tg" value="{{ cfg.tg }}" placeholder="nazorat_admin"></div>
-</div></section>
+</div>
+<label>Google Search Console tasdiqlash kodi</label>
+<input name="gsc_verify" value="{{ cfg.gsc }}" placeholder='&lt;meta name="google-site-verification" content="..."&gt; yoki faqat kod'>
+<p class="mut">Search Console → mulk qo'shish → «URL prefiksi» → «HTML teg» usuli. Tegni shu yerga qo'yib saqlang, keyin Google'da «Tasdiqlash»ni bosing.
+Sitemap manzili: <code>{{ site }}/sitemap.xml</code></p></section>
 <section class="card sec" style="margin-bottom:18px">
 <div class="bar"><h2>Tariflar</h2></div>
 <p class="mut">Narx bo'sh qolsa «Kelishilgan holda» yoziladi. Har qatorga bitta imkoniyat. Nomi bo'sh tarif ko'rsatilmaydi.

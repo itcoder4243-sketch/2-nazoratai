@@ -7,6 +7,7 @@
 <meta property="og:title" content="Nazorat — onlayn nazorat ishi platformasi">
 <meta property="og:description" content="Test va yozma savollar, avtomatik baholash, ko'chirishga qarshi himoya. O'quvchilar telefon yoki kompyuterdan topshiradi. 7 kun bepul sinab ko'ring.">
 <meta name="theme-color" content="#4f46e5">
+{% if site.gsc %}<meta name="google-site-verification" content="{{ site.gsc }}">{% endif %}
 <link rel="stylesheet" href="/static/landing.css?v=1"></head>
 <body>
 <header class="top"><div class="wrap nav">
@@ -96,5 +97,6 @@
   </div>
 </div></section>
 
-<footer class="foot"><div class="wrap">© {{ year() }} Nazorat · onlayn nazorat ishi platformasi</div></footer>
+<footer class="foot"><div class="wrap">© {{ year() }} Nazorat · onlayn nazorat ishi platformasi ·
+  <a href="/privacy">Maxfiylik siyosati</a> · <a href="/terms">Foydalanish shartlari</a></div></footer>
 </body></html>
