@@ -357,6 +357,7 @@ CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, account_id INTEGER N
 CREATE TABLE IF NOT EXISTS admin_sessions(token TEXT PRIMARY KEY, created INTEGER);
 CREATE INDEX IF NOT EXISTS ix_tenants_acc ON tenants(account_id);
 CREATE TABLE IF NOT EXISTS signups(ip TEXT, ts INTEGER, ok INTEGER, account_id INTEGER);
+CREATE TABLE IF NOT EXISTS psettings(key TEXT PRIMARY KEY, value TEXT);
 CREATE INDEX IF NOT EXISTS ix_signups ON signups(ip, ts);
 """
 DAY = 86400
@@ -673,9 +674,8 @@ def setting_s(conn, key, default=""):
 
 
 def login_page(request, conn, error=None):
-    if len(TENANTS) > 1:
-        return render(request, "login.html", error=error, title="Nazorat ishi", minutes=None, q_count=None, signup=SIGNUP_ON,
-                      penalty=setting(conn, "penalty_points"), max_strikes=setting(conn, "max_strikes"))
+    if len(TENANTS) > 1:  # platforma: reklama sahifasi, kirish oynasi birinchi ekranda
+        return render(request, "landing.html", error=error, signup=SIGNUP_ON, site=site_cfg(), stats=platform_stats())
     return render(request, "login.html", error=error, title=setting_s(conn, "exam_title", "Nazorat ishi"), signup=SIGNUP_ON,
                   minutes=setting(conn, "duration_min"), q_count=setting(conn, "q_count"),
                   penalty=setting(conn, "penalty_points"), max_strikes=setting(conn, "max_strikes"))
@@ -763,6 +763,7 @@ def grade_of(total, max_total):
 
 
 templates.env.globals["grade_of"] = grade_of
+templates.env.globals["year"] = lambda: datetime.now(TZ).year
 def fmt_ts(t, f="%d.%m %H:%M"):
     return datetime.fromtimestamp(t, TZ).strftime(f) if t else "-"
 
@@ -3045,6 +3046,98 @@ def admin_account_password(aid: int, request: Request, _=Depends(require_admin))
         p.close()
     return admin_render(request, "a_created.html", res={"id": aid, "login": acc["login"], "pw": pw}, acc=admin_acc(aid),
                         title="Yangi parol")
+
+
+# ---------------- bosh sahifa: narxlar, bog'lanish, statistika ----------------
+DEFAULT_PLANS = [
+    {"name": "Sinov", "price": "Bepul", "period": "7 kun", "hl": False,
+     "features": ["30 tagacha o'quvchi", "1 ta fan", "Test va yozma savollar", "Barcha himoya imkoniyatlari"]},
+    {"name": "Ustoz", "price": "", "period": "oyiga", "hl": True,
+     "features": ["150 tagacha o'quvchi", "3 ta fan", "Avtomatik baholash", "Excel hisobot va kartochkalar"]},
+    {"name": "Maktab / kollej", "price": "", "period": "oyiga", "hl": False,
+     "features": ["Har ustozga alohida panel", "O'quvchilar soni kelishiladi", "O'rnatish va o'qitishda yordam"]},
+]
+_site = {"t": 0, "v": None}
+_pstats = {"t": 0, "v": None}
+
+
+def site_cfg():
+    """Bosh sahifadagi narxlar va bog'lanish (super admin paneldan o'zgartiriladi), har worker'da 30 soniya xotirada."""
+    if _site["v"] and time.time() - _site["t"] < 30:
+        return _site["v"]
+    p = pconn()
+    try:
+        v = {r["key"]: r["value"] for r in p.execute("SELECT key, value FROM psettings")}
+    finally:
+        p.close()
+    try:
+        plans = json.loads(v.get("plans") or "null") or DEFAULT_PLANS
+    except ValueError:
+        plans = DEFAULT_PLANS
+    tg = (v.get("contact_tg") or "").strip().lstrip("@")
+    cfg = {"phone": (v.get("contact_phone") or "").strip(), "tg": tg if re.fullmatch(r"[A-Za-z0-9_]{4,40}", tg) else "",
+           "plans": plans, "contact": ADMIN_CONTACT}
+    _site.update(t=time.time(), v=cfg)
+    return cfg
+
+
+def platform_stats():
+    """Haqiqiy raqamlar: barcha ustozlardagi o'quvchilar va topshirilgan ishlar (5 daqiqa xotirada)."""
+    if _pstats["v"] and time.time() - _pstats["t"] < 300:
+        return _pstats["v"]
+    st = {"students": 0, "done": 0, "teachers": 0}
+    for t in [t for t in TENANTS if live(t)]:
+        try:
+            c = pooled(t)
+            try:
+                st["students"] += c.execute("SELECT COUNT(*) FROM users WHERE role='student'").fetchone()[0]
+                st["done"] += c.execute("SELECT COUNT(*) FROM attempts WHERE submitted_at IS NOT NULL").fetchone()[0]
+            finally:
+                unpool(c)
+        except (sqlite3.Error, KeyError):
+            pass
+    p = pconn()
+    try:
+        st["teachers"] = p.execute("SELECT COUNT(*) FROM accounts WHERE blocked=0").fetchone()[0]
+    finally:
+        p.close()
+    _pstats.update(t=time.time(), v=st)
+    return st
+
+
+@app.get("/robots.txt")
+def robots():
+    return Response("User-agent: *\nDisallow: /admin\nDisallow: /t\nDisallow: /s\nDisallow: /api\nAllow: /\n", media_type="text/plain")
+
+
+@app.get("/admin/site")
+def admin_site_page(request: Request, _=Depends(require_admin)):
+    return admin_render(request, "a_site.html", cfg=site_cfg())
+
+
+@app.post("/admin/site")
+async def admin_site(request: Request, _=Depends(require_admin)):
+    form = await request.form()
+    plans = []
+    for i in range(3):
+        name = " ".join(str(form.get(f"name_{i}", "")).split())[:40]
+        if not name:
+            continue
+        plans.append({"name": name, "price": " ".join(str(form.get(f"price_{i}", "")).split())[:40],
+                      "period": " ".join(str(form.get(f"period_{i}", "")).split())[:30], "hl": str(form.get("hl")) == str(i),
+                      "features": [" ".join(x.split())[:80] for x in str(form.get(f"features_{i}", "")).splitlines() if x.strip()][:8]})
+    tg = str(form.get("contact_tg", "")).strip().lstrip("@")[:40]
+    if tg and not re.fullmatch(r"[A-Za-z0-9_]{4,40}", tg):
+        return back("/admin/site", "Telegram nomi noto'g'ri (masalan: nazorat_admin)")
+    p = pconn()
+    try:
+        for k, v in (("plans", json.dumps(plans or DEFAULT_PLANS, ensure_ascii=False)),
+                     ("contact_phone", " ".join(str(form.get("contact_phone", "")).split())[:40]), ("contact_tg", tg)):
+            p.execute("INSERT OR REPLACE INTO psettings(key, value) VALUES(?,?)", (k, v))
+    finally:
+        p.close()
+    _site["v"] = None
+    return back("/admin/site", "Saqlandi: bosh sahifada darhol ko'rinadi")
 
 
 # ---------------- o'zi ro'yxatdan o'tish: bepul sinov ----------------

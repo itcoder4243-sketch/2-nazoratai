@@ -1,0 +1,31 @@
+{% extends "a_base.html" %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>Bosh sahifa</h1><p class="mut">Narxlar va bog'lanish ma'lumotlari. Saqlangach bosh sahifada darhol ko'rinadi.</p></div>
+  <a class="btn sec" href="/" target="_blank" rel="noopener">Bosh sahifani ochish ↗</a></div>
+<form method="post" action="/admin/site" data-c-title="Bosh sahifani saqlash" data-c-ok="Narxlar va bog'lanish ma'lumotlari yangilanadi">
+<section class="card sec" style="margin-bottom:18px">
+<div class="bar"><h2>Bog'lanish</h2></div>
+<div class="row tight">
+<div><label>Telefon</label><input name="contact_phone" value="{{ cfg.phone }}" placeholder="+998 90 123 45 67"></div>
+<div><label>Telegram (@siz)</label><input name="contact_tg" value="{{ cfg.tg }}" placeholder="nazorat_admin"></div>
+</div></section>
+<section class="card sec" style="margin-bottom:18px">
+<div class="bar"><h2>Tariflar</h2></div>
+<p class="mut">Narx bo'sh qolsa «Kelishilgan holda» yoziladi. Har qatorga bitta imkoniyat. Nomi bo'sh tarif ko'rsatilmaydi.
+Haqiqiy chegaralar (o'quvchi, fan, muddat) har ustozning sahifasida beriladi.</p>
+<div class="cols3">{% for i in range(3) %}{% set pl = cfg.plans[i] if i < cfg.plans|length else {} %}
+<div class="card" style="margin:0">
+<label>Nomi</label><input name="name_{{ i }}" value="{{ pl.name or '' }}">
+<div class="row tight"><div><label>Narx</label><input name="price_{{ i }}" value="{{ pl.price or '' }}" placeholder="150 000 so'm"></div>
+<div><label>Davr</label><input name="period_{{ i }}" value="{{ pl.period or '' }}" placeholder="oyiga"></div></div>
+<label>Imkoniyatlar</label><textarea name="features_{{ i }}" style="min-height:120px">{{ (pl.features or [])|join('\n') }}</textarea>
+<label class="chk"><input type="radio" name="hl" value="{{ i }}"{{ ' checked' if pl.hl }}> «Ko'p tanlanadi» belgisi</label>
+</div>{% endfor %}</div>
+</section>
+<p><button class="ok">Saqlash</button></p>
+</form>
+</main>
+<style>.cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}@media(max-width:1000px){.cols3{grid-template-columns:1fr}}
+.chk{display:flex;gap:8px;align-items:center;margin-top:10px}.chk input{width:auto;margin:0}</style>
+{% endblock %}

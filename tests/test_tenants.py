@@ -70,7 +70,7 @@ check("noma'lum db qiymati asosiy bazaga qaytadi", evil.get("/", follow_redirect
 
 # login sahifasi umumiy (boshqa fan vaqti ko'rinmaydi), noto'g'ri parol, chiqish
 lp = cl("10.0.0.7").get("/").text
-check("kirish sahifasida umumiy sarlavha", "<h2>Nazorat ishi</h2>" in lp and "ta savol" not in lp)
+check("kirish sahifasi umumiy (bosh sahifa), boshqa fan ma'lumoti yo'q", "<h2>Kirish</h2>" in lp and "ta savol" not in lp)
 check("noto'g'ri parol rad etiladi", "noto" in html.unescape(cl("10.0.0.8").post("/login", data={"login": "psixolog", "password": "xato"}).text))
 P.post("/logout")
 check("chiqishdan keyin panel yopiq", P.get("/t", follow_redirects=False).status_code == 303 and "db" not in P.cookies)

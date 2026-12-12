@@ -1,0 +1,100 @@
+{% from "icons.html" import ic %}<!doctype html>
+<html lang="uz"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nazorat — onlayn nazorat ishi va test platformasi</title>
+<meta name="description" content="Maktab, kollej va institutlar uchun onlayn nazorat ishi: test va yozma savollar, avtomatik baholash, ko'chirishga qarshi himoya. 7 kun bepul.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Nazorat — onlayn nazorat ishi platformasi">
+<meta property="og:description" content="Test va yozma savollar, avtomatik baholash, ko'chirishga qarshi himoya. O'quvchilar telefon yoki kompyuterdan topshiradi. 7 kun bepul sinab ko'ring.">
+<meta name="theme-color" content="#4f46e5">
+<link rel="stylesheet" href="/static/landing.css?v=1"></head>
+<body>
+<header class="top"><div class="wrap nav">
+  <a class="logo" href="/"><span class="mark">{{ ic('logo') }}</span>Nazorat</a>
+  <nav class="links"><a href="#imkoniyatlar">Imkoniyatlar</a><a href="#qanday">Qanday ishlaydi</a><a href="#narxlar">Narxlar</a><a href="#boglanish">Bog'lanish</a></nav>
+  {% if signup %}<a class="btn sm" href="/register">Bepul sinab ko'rish</a>{% endif %}
+</div></header>
+
+<section class="hero"><div class="wrap hgrid">
+  <div class="pitch">
+    <span class="pill">Maktab · kollej · institut</span>
+    <h1>Onlayn nazorat ishi: <em>halol, tez va qog'ozsiz</em></h1>
+    <p class="lead">Savollarni bir marta yuklang. Har o'quvchiga savollar va javob variantlari o'z tartibida tushadi,
+      test o'zi baholanadi, oynadan chiqish va nusxa olish darhol ko'rinadi.</p>
+    <div class="cta">{% if signup %}<a class="btn" href="/register">7 kun bepul sinab ko'rish</a>{% endif %}
+      <a class="btn ghost" href="#qanday">Qanday ishlaydi?</a></div>
+    {% if stats.students >= 50 %}<div class="nums">
+      <div><b>{{ (stats.students // 10 * 10) }}+</b><span>o'quvchi</span></div>
+      {% if stats.done >= 10 %}<div><b>{{ (stats.done // 10 * 10) }}+</b><span>topshirilgan ish</span></div>{% endif %}
+      <div><b>{{ stats.teachers }}</b><span>ustoz</span></div></div>{% endif %}
+  </div>
+  <div class="card login" id="kirish">
+    <h2>Kirish</h2>
+    <p class="mut">O'quvchi va ustozlar uchun. Login va parolni ustozingiz beradi.</p>
+    <form method="post" action="/login">
+      <label for="lg">Login</label><input id="lg" name="login" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="familiya.ism">
+      <label for="pw">Parol</label>
+      <div class="pwbox"><input id="pw" name="password" type="password" autocomplete="current-password" required>
+        <button type="button" class="eye" aria-label="Parolni ko'rsatish" onclick="const p=document.getElementById('pw');p.type=p.type==='password'?'text':'password';this.textContent=p.type==='password'?'👁':'🙈'">👁</button></div>
+      {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+      <button class="btn wide">Kirish</button>
+    </form>
+    {% if signup %}<p class="mut small">Ustozmisiz? <a href="/register">Bepul akkaunt oching</a></p>{% endif %}
+  </div>
+</div></section>
+
+<section id="imkoniyatlar" class="sec"><div class="wrap">
+  <h2 class="st">Nazorat ishi uchun kerak bo'lgan hammasi</h2>
+  <div class="grid3">
+    <div class="feat"><span class="fi">{{ ic('check') }}</span><h3>Test va yozma savollar</h3><p>A/B/C/D test avtomatik baholanadi. Yozma javoblarni siz ballaysiz, o'xshash javoblar belgilanadi.</p></div>
+    <div class="feat"><span class="fi">{{ ic('logo') }}</span><h3>Ko'chirishga qarshi himoya</h3><p>Boshqa oynaga o'tish, nusxa olish, skrinshot qayd etiladi; jarima va chetlatish avtomatik.</p></div>
+    <div class="feat"><span class="fi">{{ ic('layers') }}</span><h3>Har kimga o'z varianti</h3><p>Savollar bankdan tasodifiy, takrorlanmasdan tushadi; javob variantlari tartibi ham har xil.</p></div>
+    <div class="feat"><span class="fi">{{ ic('upload') }}</span><h3>Excel bilan bir zumda</h3><p>Savollar va o'quvchilar ro'yxatini shablon orqali yuklang. Login-parollar o'zi yaratiladi.</p></div>
+    <div class="feat"><span class="fi">{{ ic('chart') }}</span><h3>Natijalar va hisobot</h3><p>Baho, guruhlar kesimi, TOP-10 va Excel hisobot. Natijani o'quvchi siz e'lon qilganda ko'radi.</p></div>
+    <div class="feat"><span class="fi">{{ ic('clock') }}</span><h3>Telefon va kompyuterda</h3><p>Hech narsa o'rnatish shart emas. Taymer, avtomatik saqlash, internet uzilsa ham javoblar yo'qolmaydi.</p></div>
+  </div>
+</div></section>
+
+<section id="qanday" class="sec alt"><div class="wrap">
+  <h2 class="st">3 qadamda birinchi nazorat ishi</h2>
+  <ol class="steps">
+    <li><b>Savollarni yuklang</b><span>Bittalab, Word'dan nusxalab yoki Excel shablon bilan.</span></li>
+    <li><b>O'quvchilarni qo'shing</b><span>Ism va guruh yetarli. Login-parol kartochkalarini chop etib tarqating.</span></li>
+    <li><b>Natijani ko'ring</b><span>Test o'zi baholanadi, yozma javoblarni bir sahifada tekshirasiz.</span></li>
+  </ol>
+</div></section>
+
+<section id="narxlar" class="sec"><div class="wrap">
+  <h2 class="st">Narxlar</h2>
+  <p class="sub">Har ustozga alohida obuna. Muddat tugasa ham ma'lumotlar saqlanadi.</p>
+  <div class="plans">{% for pl in site.plans %}
+    <div class="plan{{ ' hl' if pl.hl }}">{% if pl.hl %}<span class="badge">Ko'p tanlanadi</span>{% endif %}
+      <h3>{{ pl.name }}</h3>
+      <div class="price">{% if pl.price %}<b>{{ pl.price }}</b>{% if pl.period %}<span>/ {{ pl.period }}</span>{% endif %}{% else %}<b class="ask">Kelishilgan holda</b>{% endif %}</div>
+      <ul>{% for f in pl.features %}<li>{{ f }}</li>{% endfor %}</ul>
+      {% if loop.first and signup %}<a class="btn wide" href="/register">Boshlash</a>{% else %}<a class="btn wide ghost" href="#boglanish">Bog'lanish</a>{% endif %}
+    </div>{% endfor %}</div>
+</div></section>
+
+<section class="sec alt"><div class="wrap narrow">
+  <h2 class="st">Ko'p so'raladigan savollar</h2>
+  <details><summary>O'quvchilar qanday kiradi?</summary><p>Ustoz o'quvchilarni qo'shganda har biriga oddiy login va parol yaratiladi (masalan <code>karimova.nilufar</code>). Ustoz ularni kartochka qilib chop etib beradi, o'quvchi shu sahifadan kiradi.</p></details>
+  <details><summary>Telefondan topshirsa bo'ladimi?</summary><p>Ha. Sahifa telefon, planshet va kompyuterda ishlaydi, hech narsa o'rnatish kerak emas.</p></details>
+  <details><summary>Internet uzilib qolsa nima bo'ladi?</summary><p>Javoblar har bir necha soniyada saqlanadi. Aloqa tiklangach o'quvchi davom etadi, vaqt serverda hisoblanadi.</p></details>
+  <details><summary>Ko'chirishning oldi qanday olinadi?</summary><p>Har o'quvchiga savollar va variantlar boshqa tartibda tushadi. Boshqa oynaga o'tish, nusxa olish va skrinshot urinishlari qayd etiladi, belgilangan sondan oshsa o'quvchi chetlatiladi.</p></details>
+  <details><summary>Bepul sinovdan keyin nima bo'ladi?</summary><p>Ma'lumotlaringiz saqlanadi. Obunani faollashtirsangiz, hammasi o'z joyida davom etadi.</p></details>
+</div></section>
+
+<section id="boglanish" class="sec cta-sec"><div class="wrap narrow center">
+  <h2 class="st">Bog'lanish</h2>
+  <p class="sub">Obuna, narx yoki maktabingiz uchun ulash bo'yicha yozing.</p>
+  <div class="contacts">
+    {% if site.phone %}<a class="btn" href="tel:{{ site.phone|replace(' ', '') }}">📞 {{ site.phone }}</a>{% endif %}
+    {% if site.tg %}<a class="btn" href="https://t.me/{{ site.tg }}" rel="noopener" target="_blank">✈ @{{ site.tg }}</a>{% endif %}
+    {% if not site.phone and not site.tg and site.contact %}<span class="btn ghost">{{ site.contact }}</span>{% endif %}
+    {% if signup %}<a class="btn ghost" href="/register">Bepul sinab ko'rish</a>{% endif %}
+  </div>
+</div></section>
+
+<footer class="foot"><div class="wrap">© {{ year() }} Nazorat · onlayn nazorat ishi platformasi</div></footer>
+</body></html>
