@@ -1,0 +1,43 @@
+{% extends "a_base.html" %}
+{% block title %}Statistika{% endblock %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>Statistika</h1><p class="mut">Barcha ustozlar bo'yicha faollik · {{ tot.bases }} ta baza</p></div>
+  <div class="acts"><a class="btn sec sm" href="/admin/stats">Yangilash</a> <button type="button" class="sec sm" onclick="print()">PDF</button></div></div>
+
+<div class="kpis">
+<div class="card stat"><div class="ico">{{ ic('users') }}</div><span class="mut">O'quvchilar</span><b>{{ tot.students }}</b><small>Savollar banki: {{ tot.questions }}</small></div>
+<div class="card stat c2"><div class="ico">{{ ic('check') }}</div><span class="mut">Topshirilgan ishlar</span><b>{{ tot.submitted }}</b><small>Baholangan: {{ tot.graded }}</small></div>
+<div class="card stat c3"><div class="ico">{{ ic('pen') }}</div><span class="mut">Hozir yozmoqda</span><b>{{ tot.writing }}</b><small>Faol imtihonlar</small></div>
+<div class="card stat c4"><div class="ico">{{ ic('clock') }}</div><span class="mut">So'nggi 7 kun</span><b>{{ tot.week }}</b><small>topshirilgan ish</small></div>
+</div>
+
+<div class="card" style="margin-bottom:18px">
+  <div class="bar"><h2>Topshirilgan ishlar, so'nggi 14 kun</h2><span class="mut">kunlik</span></div>
+  {% set W, H, L, B = 640, 180, 30, 26 %}{% set bw = (W - L) / 14 %}{% set ystep = [1, ((dmax + 3) // 4)]|max %}{% set ymax = ystep * 4 %}
+  <div class="chart"><svg viewBox="0 0 {{ W }} {{ H + B }}" role="img" aria-label="Kunlik topshirilgan ishlar">
+    {% for k in range(0, 5) %}{% set y = H - H * k / 4 %}
+    <line x1="{{ L }}" x2="{{ W }}" y1="{{ y }}" y2="{{ y }}" class="grid"/><text x="{{ L - 6 }}" y="{{ y + 4 }}" class="ax" text-anchor="end">{{ ystep * k }}</text>{% endfor %}
+    {% for d in days %}{% set bh = (H - 10) * d.n / ymax %}{% set x = L + loop.index0 * bw %}
+    <g class="hb"><title>{{ d.d }}: {{ d.n }} ta ish</title><rect x="{{ x }}" y="0" width="{{ bw }}" height="{{ H }}" class="hit"/>
+      {% if d.n %}<path class="bar-f" d="M{{ x + 4 }},{{ H }} V{{ H - bh + 4 }} q0,-4 4,-4 H{{ x + bw - 8 }} q4,0 4,4 V{{ H }} Z"/>
+      <text x="{{ x + bw / 2 }}" y="{{ H - bh - 5 }}" class="val" text-anchor="middle">{{ d.n }}</text>{% endif %}
+      {% if loop.index0 % 2 == 0 or loop.last %}<text x="{{ x + bw / 2 }}" y="{{ H + 17 }}" class="ax" text-anchor="middle">{{ d.d }}</text>{% endif %}</g>{% endfor %}
+    <line x1="{{ L }}" x2="{{ W }}" y1="{{ H }}" y2="{{ H }}" class="base"/>
+  </svg></div>
+</div>
+
+<div class="card">
+  <div class="bar"><h2>Ustozlar va fanlar kesimida</h2></div>
+  <div class="tbl"><table>
+  <tr><th>Ustoz</th><th>Fan</th><th>O'quvchi</th><th>Savol</th><th>Topshirdi</th><th>Baholandi</th><th>Yozmoqda</th><th>7 kun</th><th>Oxirgi faollik</th></tr>
+  {% for r in rows|sort(attribute='students', reverse=True) %}
+  <tr><td>{% if r.aid %}<a href="/admin/a/{{ r.aid }}"><b>{{ r.teacher }}</b></a>{% else %}<b>{{ r.teacher }}</b>{% endif %}</td><td>{{ r.title }}</td>
+    <td>{{ r.students }}</td><td>{{ r.questions }}</td><td>{{ r.submitted }}</td><td>{{ r.graded }}</td>
+    <td>{% if r.writing %}<span class="tag y">{{ r.writing }}</span>{% else %}0{% endif %}</td><td>{{ r.week }}</td>
+    <td>{{ r.last|dtf if r.last else '—' }}</td></tr>
+  {% else %}<tr><td colspan="9" class="mut">Ma'lumot yo'q.</td></tr>{% endfor %}
+  </table></div>
+</div>
+</main>
+{% endblock %}

@@ -361,6 +361,8 @@ CREATE INDEX IF NOT EXISTS ix_tenants_acc ON tenants(account_id);
 CREATE TABLE IF NOT EXISTS signups(ip TEXT, ts INTEGER, ok INTEGER, account_id INTEGER);
 CREATE TABLE IF NOT EXISTS psettings(key TEXT PRIMARY KEY, value TEXT);
 CREATE INDEX IF NOT EXISTS ix_signups ON signups(ip, ts);
+CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY, ts INTEGER, ip TEXT, action TEXT, info TEXT);
+CREATE INDEX IF NOT EXISTS ix_admin_log ON admin_log(ts);
 """
 DAY = 86400
 
@@ -992,6 +994,7 @@ def login(request: Request, login: str = Form(...), password: str = Form(...), c
     main = pooled("") if conn.tenant else conn  # urinishlar cheklovi asosiy bazada (barcha ustozlar uchun bitta)
     try:
         if login_blocked(main, ip, key):
+            alog("Kirish bloklandi", f"login: {key}", ip, dedup=300)
             return login_page(request, main, "Juda ko'p urinish. 5 daqiqadan keyin qayta urining.")
         u, tconn, tried = None, None, False
         refresh_tenants()
@@ -2845,6 +2848,24 @@ def admin_int(v, lo=0, hi=100000):
         return lo
 
 
+def alog(action, info="", ip="", dedup=0):
+    """Admin va xavfsizlik jurnali (platform.db). Jurnal xatosi asosiy amalni to'xtatmaydi."""
+    now = int(time.time())
+    try:
+        p = pconn()
+        try:
+            if dedup and p.execute("SELECT 1 FROM admin_log WHERE action=? AND info=? AND ip=? AND ts>?",
+                                   (action, info[:300], ip[:64], now - dedup)).fetchone():
+                return
+            p.execute("INSERT INTO admin_log(ts, ip, action, info) VALUES(?,?,?,?)", (now, ip[:64], action[:80], info[:300]))
+            if secrets.randbelow(50) == 0:
+                p.execute("DELETE FROM admin_log WHERE ts<?", (now - 365 * DAY,))
+        finally:
+            p.close()
+    except sqlite3.Error as e:
+        print("[nazorat] jurnal xatosi:", e, flush=True)
+
+
 def log_action(p, aid, action, note=""):
     p.execute("INSERT INTO payments(account_id, ts, action, note) VALUES(?,?,?,?)", (aid, int(time.time()), action, note[:300]))
 
@@ -2907,11 +2928,13 @@ def admin_login(request: Request, login: str = Form(...), password: str = Form(.
     main = pooled("")
     try:
         if main.execute("SELECT COUNT(*) FROM login_fails WHERE k=? AND ts>?", (f"{ip}|@admin", now - 900)).fetchone()[0] >= ADMIN_FAILS:
+            alog("Admin kirishi bloklandi", "15 daqiqada ko'p xato", ip, dedup=300)
             return render(request, "a_login.html", error="Juda ko'p urinish. 15 daqiqadan keyin qayta urining.")
         good = secrets.compare_digest(hash_pw(password, _ADMIN_SALT), _ADMIN_HASH)
         if not (good and secrets.compare_digest(login.strip().lower(), ADMIN_LOGIN)):
             main.execute("INSERT INTO login_fails(k, ts) VALUES(?,?)", (f"{ip}|@admin", now))
             print(f"[nazorat] super admin: noto'g'ri kirish, IP {ip}", flush=True)
+            alog("Admin: noto'g'ri parol", f"login: {login.strip().lower()[:40]}", ip)
             return render(request, "a_login.html", error="Login yoki parol noto'g'ri")
         main.execute("DELETE FROM login_fails WHERE k=?", (f"{ip}|@admin",))
     finally:
@@ -2924,6 +2947,7 @@ def admin_login(request: Request, login: str = Form(...), password: str = Form(.
     finally:
         p.close()
     print(f"[nazorat] super admin kirdi, IP {ip}", flush=True)
+    alog("Admin kirdi", "", ip)
     r = RedirectResponse("/admin", status_code=303)
     r.set_cookie("adm", tok, httponly=True, samesite="strict", max_age=ADMIN_TTL, secure=COOKIE_SECURE, path="/admin")
     return r
@@ -2936,6 +2960,7 @@ def admin_logout(request: Request, _=Depends(require_admin)):
         p.execute("DELETE FROM admin_sessions WHERE token=?", (_tok_hash(request.cookies.get("adm", "")),))
     finally:
         p.close()
+    alog("Admin chiqdi", "", client_ip(request))
     r = RedirectResponse("/admin/login", status_code=303)
     r.delete_cookie("adm", path="/admin")
     return r
@@ -3170,6 +3195,147 @@ def terms_page(request: Request):
     return render(request, "legal.html", kind="terms", site=site_cfg(), updated=LEGAL_UPDATED)
 
 
+def admin_stats():
+    """Barcha ustozlar bo'yicha faollik: faqat o'qish (COUNT so'rovlari)."""
+    now = int(time.time())
+    start = int(datetime.now(TZ).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()) - 13 * DAY
+    days = [{"d": fmt_ts(start + i * DAY, "%d.%m"), "n": 0} for i in range(14)]
+    p = pconn()
+    try:
+        names = {r["key"]: (r["name"], r["account_id"]) for r in p.execute(
+            "SELECT t.key, t.account_id, a.name FROM tenants t JOIN accounts a ON a.id=t.account_id")}
+    finally:
+        p.close()
+    refresh_tenants()
+    rows = []
+    for t in sorted(TENANTS):
+        if not live(t):
+            continue
+        try:
+            c = pooled(t)
+        except (sqlite3.Error, KeyError):
+            continue
+        try:
+            q = lambda sql, *a: c.execute(sql, a).fetchone()[0] or 0
+            r = {"key": t, "teacher": names.get(t, ("—", None))[0], "aid": names.get(t, ("—", None))[1],
+                 "title": setting_s(c, "exam_title", "Nazorat ishi"),
+                 "students": q("SELECT COUNT(*) FROM users WHERE role='student'"),
+                 "questions": q("SELECT COUNT(*) FROM questions"),
+                 "attempts": q("SELECT COUNT(*) FROM attempts"),
+                 "submitted": q("SELECT COUNT(*) FROM attempts WHERE submitted_at IS NOT NULL"),
+                 "graded": q("SELECT COUNT(*) FROM attempts WHERE graded=1"),
+                 "writing": q("SELECT COUNT(*) FROM attempts WHERE submitted_at IS NULL AND deadline>?", now),
+                 "week": q("SELECT COUNT(*) FROM attempts WHERE submitted_at>=?", now - 7 * DAY),
+                 "last": q("SELECT MAX(x) FROM (SELECT MAX(created) x FROM sessions UNION ALL SELECT MAX(started_at) FROM attempts)")}
+            for (ts,) in c.execute("SELECT submitted_at FROM attempts WHERE submitted_at>=?", (start,)):
+                i = (ts - start) // DAY
+                if 0 <= i < 14:
+                    days[i]["n"] += 1
+        finally:
+            unpool(c)
+        rows.append(r)
+    tot = {k: sum(r[k] for r in rows) for k in ("students", "questions", "attempts", "submitted", "graded", "writing", "week")}
+    tot["bases"] = len(rows)
+    return rows, tot, days
+
+
+@app.get("/admin/stats")
+def admin_stats_page(request: Request, _=Depends(require_admin)):
+    rows, tot, days = admin_stats()
+    dmax = max([d["n"] for d in days] + [1])
+    return admin_render(request, "a_stats.html", rows=rows, tot=tot, days=days, dmax=dmax)
+
+
+@app.get("/admin/log")
+def admin_log_page(request: Request, _=Depends(require_admin)):
+    now = int(time.time())
+    p = pconn()
+    try:
+        alogs = p.execute("SELECT * FROM admin_log ORDER BY id DESC LIMIT 150").fetchall()
+        acts = p.execute("SELECT p.*, a.name FROM payments p LEFT JOIN accounts a ON a.id=p.account_id "
+                         "ORDER BY p.id DESC LIMIT 100").fetchall()
+        signups = p.execute("SELECT * FROM signups WHERE ts>? ORDER BY ts DESC LIMIT 100", (now - 7 * DAY,)).fetchall()
+        sess = p.execute("SELECT COUNT(*) FROM admin_sessions WHERE created>?", (now - ADMIN_TTL,)).fetchone()[0]
+    finally:
+        p.close()
+    main = pooled("")
+    try:  # xato kirishlar serverda 1 soat saqlanadi (bloklash uchun)
+        fails = []
+        for r in main.execute("SELECT k, COUNT(*) n, MAX(ts) last FROM login_fails WHERE ts>? AND k NOT LIKE '%|*' "
+                              "GROUP BY k ORDER BY n DESC, last DESC LIMIT 60", (now - 3600,)):
+            ip, _, who = r["k"].rpartition("|")
+            fails.append({"ip": ip, "who": "super admin" if who == "@admin" else who, "n": r["n"], "last": r["last"],
+                          "blocked": r["n"] >= (ADMIN_FAILS if who == "@admin" else FAIL_PER_LOGIN)})
+    finally:
+        unpool(main)
+    return admin_render(request, "a_log.html", alogs=alogs, acts=acts, signups=signups, fails=fails, sess=sess)
+
+
+def backup_overview():
+    refresh_tenants()
+    p = pconn()
+    try:
+        names = {r["key"]: r["name"] for r in p.execute("SELECT t.key, a.name FROM tenants t JOIN accounts a ON a.id=t.account_id")}
+    finally:
+        p.close()
+    out = []
+    for t in sorted(TENANTS):
+        if live(t):
+            bk = list_backups(t)
+            daily = next((dict(b, fresh=time.time() - b["ts"] < 1.5 * DAY) for b in bk if b["kind"] == "Kunlik"), None)
+            out.append({"key": t, "teacher": names.get(t, "—"), "n": len(bk), "last": bk[0] if bk else None, "daily": daily,
+                        "kb": sum(b["kb"] for b in bk)})
+    pdir = BACKUP_DIR / "_platform"
+    plat = sorted([f for f in pdir.rglob("platform_*.db")], key=lambda f: f.stat().st_mtime, reverse=True) if pdir.is_dir() else []
+    return out, [{"name": f.name, "kb": max(1, f.stat().st_size // 1024), "ts": int(f.stat().st_mtime)} for f in plat[:5]], len(plat)
+
+
+@app.get("/admin/backups")
+def admin_backups_page(request: Request, _=Depends(require_admin)):
+    rows, plat, pn = backup_overview()
+    return admin_render(request, "a_backups.html", rows=rows, plat=plat, pn=pn)
+
+
+@app.post("/admin/backup")
+def admin_backup_now(request: Request, _=Depends(require_admin)):
+    """Hamma bazaning qo'lda zaxirasi + har birining yaxlitligini tekshirish (jonli bazaga faqat o'qish)."""
+    refresh_tenants()
+    ok, bad = 0, []
+    for t in sorted(TENANTS):
+        if not live(t):
+            continue
+        try:
+            name = make_backup("qolda", t)
+            b = sqlite3.connect(f"file:{backup_dir(t) / name}?mode=ro", uri=True)
+            try:
+                good = b.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            finally:
+                b.close()
+            ok += good
+            if not good:
+                bad.append(t or "asosiy")
+        except (sqlite3.Error, OSError) as e:
+            bad.append(f"{t or 'asosiy'} ({e})")
+    try:  # akkauntlar bazasi: alohida papkada, kunlik zaxiralar hisobiga ta'sir qilmaydi
+        qdir = BACKUP_DIR / "_platform" / "qolda"
+        qdir.mkdir(parents=True, exist_ok=True)
+        dst = qdir / f"platform_qolda_{fmt_ts(time.time(), '%Y-%m-%d_%H-%M-%S')}.db"
+        src, out = sqlite3.connect(PLATFORM_DB, timeout=30), sqlite3.connect(str(dst.with_suffix(".tmp")))
+        try:
+            src.backup(out)
+        finally:
+            out.close()
+            src.close()
+        os.replace(dst.with_suffix(".tmp"), dst)
+        for old in sorted(qdir.glob("platform_qolda_*.db"))[:-10]:
+            old.unlink(missing_ok=True)
+    except (sqlite3.Error, OSError) as e:
+        bad.append(f"platform ({e})")
+    msg = f"Zaxira olindi: {ok} ta baza, yaxlitlik tekshirildi" + (f". Muammo: {', '.join(bad)}" if bad else "")
+    alog("Qo'lda zaxira", msg, client_ip(request))
+    return back("/admin/backups", msg)
+
+
 @app.get("/admin/site")
 def admin_site_page(request: Request, _=Depends(require_admin)):
     return admin_render(request, "a_site.html", cfg=site_cfg())
@@ -3203,6 +3369,7 @@ async def admin_site(request: Request, _=Depends(require_admin)):
     finally:
         p.close()
     _site["v"] = None
+    alog("Bosh sahifa sozlamalari o'zgardi", f"{len(plans)} ta tarif, telegram: {tg or '-'}", client_ip(request))
     return back("/admin/site", "Saqlandi: bosh sahifada darhol ko'rinadi")
 
 

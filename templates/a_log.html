@@ -1,0 +1,44 @@
+{% extends "a_base.html" %}
+{% block title %}Xavfsizlik jurnali{% endblock %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>Xavfsizlik jurnali</h1><p class="mut">Admin kirishlari va amallari, xato kirishlar, ro'yxatdan o'tishlar · faol admin sessiyalari: {{ sess }}</p></div>
+  <a class="btn sec sm" href="/admin/log">Yangilash</a></div>
+
+<div class="card" style="margin-bottom:18px">
+  <div class="bar"><h2>Xato kirishlar (so'nggi 1 soat)</h2><span class="mut">bloklash uchun server 1 soat saqlaydi</span></div>
+  {% if fails %}<div class="tbl"><table>
+  <tr><th>IP</th><th>Login</th><th>Urinish</th><th>Oxirgisi</th><th>Holat</th></tr>
+  {% for f in fails %}<tr><td><code>{{ f.ip }}</code></td><td>{{ f.who }}</td><td>{{ f.n }}</td><td>{{ f.last|dtf }}</td>
+    <td>{% if f.blocked %}<span class="tag r">Bloklangan</span>{% else %}<span class="tag">Kuzatuvda</span>{% endif %}</td></tr>{% endfor %}
+  </table></div>{% else %}<div class="empty">So'nggi bir soatda xato kirish yo'q.</div>{% endif %}
+</div>
+
+<div class="cols2">
+<div class="card">
+  <div class="bar"><h2>Admin va xavfsizlik hodisalari</h2><span class="mut">oxirgi 150 ta</span></div>
+  {% if alogs %}<div class="tbl"><table>
+  <tr><th>Vaqt</th><th>Hodisa</th><th>IP</th></tr>
+  {% for a in alogs %}<tr><td>{{ a.ts|dtf }}</td><td><b>{{ a.action }}</b>{% if a.info %}<br><small class="mut">{{ a.info }}</small>{% endif %}</td><td><code>{{ a.ip or '—' }}</code></td></tr>{% endfor %}
+  </table></div>{% else %}<div class="empty">Hali yozuv yo'q. Admin kirishlari, sozlamalar va zaxiralar shu yerda ko'rinadi.</div>{% endif %}
+</div>
+<div class="card">
+  <div class="bar"><h2>Ustoz akkauntlari bo'yicha amallar</h2><span class="mut">oxirgi 100 ta</span></div>
+  {% if acts %}<div class="tbl"><table>
+  <tr><th>Vaqt</th><th>Ustoz</th><th>Amal</th></tr>
+  {% for a in acts %}<tr><td>{{ a.ts|dtf }}</td><td><a href="/admin/a/{{ a.account_id }}">{{ a.name or ('#' ~ a.account_id) }}</a></td>
+    <td>{{ a.action }}{% if a.note %}<br><small class="mut">{{ a.note }}</small>{% endif %}</td></tr>{% endfor %}
+  </table></div>{% else %}<div class="empty">Hali amal yo'q.</div>{% endif %}
+</div>
+</div>
+
+<div class="card">
+  <div class="bar"><h2>Ro'yxatdan o'tish urinishlari (7 kun)</h2></div>
+  {% if signups %}<div class="tbl"><table>
+  <tr><th>Vaqt</th><th>IP</th><th>Natija</th></tr>
+  {% for g in signups %}<tr><td>{{ g.ts|dtf }}</td><td><code>{{ g.ip }}</code></td>
+    <td>{% if g.ok %}<span class="tag g">Akkaunt ochildi</span>{% if g.account_id %} <a href="/admin/a/{{ g.account_id }}">#{{ g.account_id }}</a>{% endif %}{% else %}<span class="tag r">Rad etildi</span>{% endif %}</td></tr>{% endfor %}
+  </table></div>{% else %}<div class="empty">So'nggi 7 kunda urinish yo'q.</div>{% endif %}
+</div>
+</main>
+{% endblock %}

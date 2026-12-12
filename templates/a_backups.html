@@ -1,0 +1,29 @@
+{% extends "a_base.html" %}
+{% block title %}Zaxiralar{% endblock %}
+{% block body %}
+<main>
+<div class="phead"><div><h1>Zaxiralar</h1><p class="mut">Har kuni avtomatik zaxira olinadi (har baza uchun oxirgi 14 kun). Qo'lda olinganlaridan oxirgi 10 tasi saqlanadi.</p></div>
+  <form method="post" action="/admin/backup" data-c-title="Hamma bazaning zaxirasini olish"
+    data-c-ok="Har bir ustoz bazasi va akkauntlar bazasining nusxasi olinadi|Har bir nusxaning yaxlitligi tekshiriladi"
+    data-c-bad="Bazalar katta bo'lsa bir necha soniya kutish kerak bo'ladi"><button type="submit" class="ok">Hozir zaxira olish</button></form></div>
+
+<div class="card" style="margin-bottom:18px">
+  <div class="bar"><h2>Ustoz bazalari</h2><span class="mut">{{ rows|length }} ta baza</span></div>
+  <div class="tbl"><table>
+  <tr><th>Baza</th><th>Ustoz</th><th>Oxirgi zaxira</th><th>Oxirgi kunlik</th><th>Nusxalar</th><th>Hajmi</th></tr>
+  {% for r in rows %}<tr><td><code>{{ r.key or 'asosiy' }}</code></td><td>{{ r.teacher }}</td>
+    <td>{% if r.last %}{{ r.last.ts|dtf }}<br><small class="mut">{{ r.last.kind }} · {{ r.last.kb }} KB</small>{% else %}<span class="tag r">Yo'q</span>{% endif %}</td>
+    <td>{% if r.daily %}<span class="tag {{ 'g' if r.daily.fresh else 'y' }}">{{ r.daily.ts|dtf }}</span>{% else %}<span class="tag r">Yo'q</span>{% endif %}</td>
+    <td>{{ r.n }}</td><td>{{ (r.kb / 1024)|round(1) }} MB</td></tr>{% endfor %}
+  </table></div>
+  <p class="mut" style="margin:10px 0 0">Ustoz o'z bazasining zaxirasini «Sozlamalar → Zaxira» bo'limidan yuklab olishi mumkin.</p>
+</div>
+
+<div class="card">
+  <div class="bar"><h2>Akkauntlar bazasi (platform)</h2><span class="mut">jami {{ pn }} ta nusxa</span></div>
+  {% if plat %}<div class="tbl"><table><tr><th>Fayl</th><th>Vaqt</th><th>Hajmi</th></tr>
+  {% for f in plat %}<tr><td><code>{{ f.name }}</code></td><td>{{ f.ts|dtf }}</td><td>{{ f.kb }} KB</td></tr>{% endfor %}</table></div>
+  {% else %}<div class="empty">Hali nusxa yo'q.</div>{% endif %}
+</div>
+</main>
+{% endblock %}

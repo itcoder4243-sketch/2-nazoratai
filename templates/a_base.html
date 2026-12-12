@@ -6,6 +6,9 @@
 <nav>
   <a href="/admin" class="{{ 'on' if p == '/admin' or p.startswith('/admin/a/') }}">{{ ic('users') }}<span>Ustozlar</span></a>
   <a href="/admin/new" class="{{ 'on' if p == '/admin/new' }}">{{ ic('pen') }}<span>Yangi ustoz</span></a>
+  <a href="/admin/stats" class="{{ 'on' if p == '/admin/stats' }}">{{ ic('chart') }}<span>Statistika</span></a>
+  <a href="/admin/log" class="{{ 'on' if p == '/admin/log' }}">{{ ic('list') }}<span>Xavfsizlik jurnali</span></a>
+  <a href="/admin/backups" class="{{ 'on' if p == '/admin/backups' }}">{{ ic('layers') }}<span>Zaxiralar</span></a>
   <a href="/admin/site" class="{{ 'on' if p == '/admin/site' }}">{{ ic('settings') }}<span>Bosh sahifa</span></a>
 </nav>
 <div class="me"><div class="av">S</div><div><b>{{ admin_login }}</b><small>Super admin</small></div>
