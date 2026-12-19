@@ -69,5 +69,10 @@ check(f"{len(grp)} ta o'quvchi bir vaqtda qayta kirdi: xatosiz", codes == [303] 
 n = A.connect().execute("select count(*) from violations where kind='relogin'").fetchone()[0]
 check("har biriga bittadan 'qayta kirildi' belgisi", n == len(grp), n)
 
+# yon menyu: fanlar ko'paysa ham Chiqish tugmasi ko'rinadi (menyu aylanadi, ustoz bloki pastga yopishadi)
+css = cl().get("/static/teacher.css").text
+check("yon menyu aylanadi, Chiqish bloki yopishgan", ".side{overflow-y:auto" in css and ".side .me{flex-shrink:0;position:sticky;bottom:0" in css
+      and ".exams{flex-shrink:0;max-height:32vh;overflow-y:auto" in css)
+
 print("\nNATIJA:", "HAMMASI TO'G'RI" if ok_all else "XATOLAR BOR")
 sys.exit(0 if ok_all else 1)
